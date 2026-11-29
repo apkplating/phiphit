@@ -313,7 +313,9 @@ html,body{min-height:100%;background:var(--navy);font-family:'IBM Plex Sans Thai
 #chemStrip{margin:8px 0 10px;padding:8px 10px;border-radius:10px;background:#fff;border:1px solid var(--border,#cbd5e1);}
 #chemStrip .cs-t{font-size:12px;font-weight:700;color:var(--navy,#16365c);margin-bottom:6px;}
 #chemStrip .cs-g{display:flex;flex-wrap:wrap;gap:8px;}
-#chemStrip .cs-c{background:none !important;width:58px;text-align:center;font-size:9px;line-height:1.15;color:#334;cursor:pointer;}
+#chemStrip .cs-c{background:none !important;width:66px;text-align:center;font-size:9px;line-height:1.15;color:#334;cursor:pointer;}
+#chemStrip .cs-p{font-size:8.5px;font-weight:700;color:#475569;min-height:11px;margin-bottom:2px;white-space:nowrap;}
+#chemStrip .cs-r{font-size:8.5px;color:#64748b;line-height:1.15;}
 #chemStrip .cs-b{width:10mm;height:10mm;margin:0 auto 2px;border-radius:2px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:10px;color:#fff;}
 #chemStrip .cs-b.g{background:#16a34a}#chemStrip .cs-b.y{background:#facc15;color:#422}#chemStrip .cs-b.r{background:#dc2626}
 #chemStrip .cs-w{font-size:12px;border-radius:8px;padding:6px 8px;margin-top:6px;}
@@ -1968,7 +1970,11 @@ function chemStripRender() {
   procs.forEach(function(p) {
     var mine = recs.filter(function(r){ return r.pid === p.id && r.date === today; }).sort(function(a,b){ return (b.ts||0) - (a.ts||0); });
     var r = mine[0], cls = 'r', txt = '–', tip = p.name + ' [' + p.item + '] — ยังไม่วิเคราะห์วันนี้';
-    var lab = _csEsc(p.item) + '<br>' + _csEsc(p.posNo ? 'Pos ' + p.posNo : (p.name || ''));
+    // Pos (หรือชื่อบ่อถ้าไม่มี Pos) อยู่เหนือกล่อง · ใต้กล่อง = ชื่อรายการ + (ช่วงควบคุม หน่วย)
+    var _top = p.posNo ? 'Pos ' + p.posNo : (p.name || '');
+    var _rng = (p.standard != null && String(p.standard).trim() !== '') ? String(p.standard).trim() : ((p.lcl != null && p.ucl != null && p.lcl !== '' && p.ucl !== '') ? (p.lcl + '-' + p.ucl) : '');
+    if (_rng && p.unit && _rng.indexOf(p.unit) < 0 && !/[A-Za-z%\u0e00-\u0e7f]/.test(_rng)) _rng += ' ' + p.unit;
+    var lab = _csEsc(p.item) + (_rng ? '<div class="cs-r">(' + _csEsc(_rng) + ')</div>' : '');
     if (r) {
       var v = (r.after != null && r.after !== '') ? Number(r.after) : Number(r.result);
       var ok = qaGetStatus(v, p) === 'OK';
@@ -1978,7 +1984,7 @@ function chemStripRender() {
     } else {
       miss.push(p.item + (p.posNo ? ' Pos ' + p.posNo : ' ' + (p.name||'')));
     }
-    cells += '<div class="cs-c" onclick="showToast(\'entry\',this.getAttribute(\'data-t\'),\'' + (cls === 'g' ? 'ok' : 'err') + '\')" data-t="' + _csEsc(tip) + '"><div class="cs-b ' + cls + '">' + _csEsc(txt) + '</div>' + lab + '</div>';
+    cells += '<div class="cs-c" onclick="showToast(\'entry\',this.getAttribute(\'data-t\'),\'' + (cls === 'g' ? 'ok' : 'err') + '\')" data-t="' + _csEsc(tip) + '"><div class="cs-p">' + _csEsc(_top) + '</div><div class="cs-b ' + cls + '">' + _csEsc(txt) + '</div>' + lab + '</div>';
   });
   var msg = '';
   if (miss.length) msg += '<div class="cs-w r">🔴 ยังไม่วิเคราะห์วันนี้ ' + miss.length + ' รายการ · ယနေ့ မစမ်းသပ်ရသေးပါ: ' + _csEsc(miss.join(', ')) + '</div>';
@@ -8742,33 +8748,6 @@ async function confirmJobOut() {
     </ol>
   </div>
 
-  <!-- ประวัติย้อนหลัง -->
-  <div class="card" style="padding:0;overflow:hidden;">
-    <div style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--border);">
-      <div class="card-label" style="margin:0;">📜 ประวัติการตรวจสอบ</div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        <select id="mcHistMonth" onchange="mcRenderHistory()" style="font-size:11px;padding:5px 8px;width:auto;"></select>
-        <button class="btn btn-outline" style="width:auto;font-size:11px;padding:5px 10px;margin:0;" onclick="mcExportCSV()">📥 CSV</button>
-      </div>
-    </div>
-    <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;">
-      <table style="font-size:11px;">
-        <thead>
-          <tr>
-            <th>วันที่</th>
-            <th>ผู้ตรวจสอบ</th>
-            <th style="text-align:center;">ผลตรวจ</th>
-            <th style="text-align:center;">รายการซ่อม</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody id="mcHistBody">
-          <tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:20px;">ยังไม่มีข้อมูล</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-
   <!-- ฟอร์มบันทึกผลตรวจวันนี้ -->
   <div class="card">
     <div class="card-label" style="margin-bottom:8px;">✏️ บันทึกผลตรวจวันนี้</div>
@@ -8807,6 +8786,33 @@ async function confirmJobOut() {
     <button class="btn btn-outline" style="margin-top:6px;" onclick="mcAddRepairRow()">➕ เพิ่มรายการซ่อม</button>
   </div>
 
+
+  <!-- ประวัติย้อนหลัง -->
+  <div class="card" style="padding:0;overflow:hidden;">
+    <div style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--border);">
+      <div class="card-label" style="margin:0;">📜 ประวัติการตรวจสอบ</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <select id="mcHistMonth" onchange="mcRenderHistory()" style="font-size:11px;padding:5px 8px;width:auto;"></select>
+        <button class="btn btn-outline" style="width:auto;font-size:11px;padding:5px 10px;margin:0;" onclick="mcExportCSV()">📥 CSV</button>
+      </div>
+    </div>
+    <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;">
+      <table style="font-size:11px;">
+        <thead>
+          <tr>
+            <th>วันที่</th>
+            <th>ผู้ตรวจสอบ</th>
+            <th style="text-align:center;">ผลตรวจ</th>
+            <th style="text-align:center;">รายการซ่อม</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="mcHistBody">
+          <tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:20px;">ยังไม่มีข้อมูล</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
 </div>
 
 <script>
