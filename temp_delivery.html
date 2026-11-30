@@ -610,15 +610,17 @@ function editNote(id){
   var ym = String(n.date||'').slice(0,7);
   var rows = (n.lines||[]).map(function(l,i){
     var cv = !!l.convertedTo, kg = l.unit === 'kg';
-    return '<tr><td>'+(i+1)+'</td><td>'+esc(l.partName||'')+'</td><td>'+esc(l.bill||'-')+'</td>'+
+    return '<tr><td>'+(i+1)+'</td>'+
+      (cv ? '<td>'+esc(l.partName||'')+'</td><td>'+esc(l.bill||'-')+'</td>'
+          : '<td style="width:19%"><input type="text" id="edN'+i+'" value="'+esc(l.partName||'')+'"></td><td style="width:14%"><input type="text" id="edB'+i+'" value="'+esc(l.bill||'')+'"></td>')+
       '<td style="width:17%"><input type="text" id="edP'+i+'" value="'+esc(l.proLot||'')+'"></td>'+
-      '<td style="width:19%"><input type="text" id="edC'+i+'" value="'+esc(l.custLot||'')+'" readonly style="background:#f1f5f9;" title="ดึงจาก JM — แก้ที่ JM บิลรับเข้าเท่านั้น"></td>'+
+      '<td style="width:19%"><input type="text" id="edC'+i+'" value="'+esc(l.custLot||'')+'"></td>'+
       '<td style="width:15%"><input type="number" id="edQ'+i+'" value="'+esc(l.qty)+'" min="0" step="'+(kg?'0.001':'1')+'" '+(cv?'disabled title="ออก INV แล้ว — แก้จำนวนไม่ได้"':'')+'> <span class="hint" style="display:inline;">'+(kg?'กก.':'ชิ้น')+'</span></td>'+
       '<td>'+(cv?'<span class="pill done">'+esc(l.convertedTo)+'</span>'+((convOverage(l.convertedTo, l.jobId) >= Number(l.qty||0) - 0.0001) ? '<br><label style="white-space:nowrap;font-size:11px;color:#b45309;" title="ใน INV '+esc(l.convertedTo)+' มียอดน้อยกว่าที่ใบนี้แสดง — ลบส่วนเกินได้ (สต็อกไม่เปลี่ยน)"><input type="checkbox" id="edD'+i+'"> ลบส่วนเกิน</label>' : ''):'<label style="white-space:nowrap;font-size:12px;"><input type="checkbox" id="edD'+i+'"> ลบ</label>')+'</td></tr>';
   }).join('');
   var m = document.createElement('div'); m.className = 'edmask'; m.id = 'edMask';
   m.innerHTML = '<div class="edbox"><div style="font-size:17px;font-weight:700;margin-bottom:4px;">✏️ แก้ไขใบ '+esc(n.no)+' <span class="hint" style="display:inline;">('+esc(n.customer||'')+')</span></div>'+
-    '<div class="hint" style="margin-bottom:10px;">แก้จำนวนแล้วสต็อกใน Job Master ปรับตามอัตโนมัติ · รายการที่ออก INV แล้วแก้จำนวนหรือลบไม่ได้ · การแก้ Pro Lot No./Cust. Lot No. แก้เฉพาะในใบนี้ ไม่แก้ INV ที่ออกไปแล้ว · P/No และบิลรับเข้าแก้ไม่ได้ (ถ้าผิดให้ยกเลิกแล้วออกใบใหม่)</div>'+
+    '<div class="hint" style="margin-bottom:10px;">แก้จำนวนแล้วสต็อกใน Job Master ปรับตามอัตโนมัติ · รายการที่ออก INV แล้วแก้จำนวนหรือลบไม่ได้ · แก้ได้ทุกช่อง (ยกเว้น P/No · บิลรับเข้า · จำนวน ของรายการที่ออก INV แล้ว) · ถ้าแก้ P/No หรือบิลรับเข้า ระบบจะหาในรายการ Job Master (ลูกค้าเดียวกัน) แล้วย้ายสต็อกให้อัตโนมัติ — ถ้าไม่พบจะถามยืนยันว่าแก้เฉพาะข้อความ (สต็อกยังหักจากบิลเดิม) · Pro Lot No./Cust. Lot No. แก้เฉพาะในใบนี้ ไม่แก้ INV ที่ออกไปแล้ว</div>'+
     '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;"><div style="flex:1;min-width:150px;"><div class="hint">วันที่ส่ง (ต้องอยู่เดือนเดียวกับเลขที่บิล)</div><input type="date" id="edDate" value="'+esc(String(n.date||'').slice(0,10))+'" min="'+ym+'-01" max="'+ym+'-31"></div>'+
     '<div style="flex:2;min-width:220px;"><div class="hint">หมายเหตุ</div><input type="text" id="edMemo" value="'+esc(n.note||'')+'"></div></div>'+
     '<div class="tbl-wrap"><table><tr><th>#</th><th>P/No</th><th>บิลรับเข้า</th><th>Pro Lot No.</th><th>Cust. Lot No.</th><th>จำนวน</th><th></th></tr>'+rows+'</table></div>'+
@@ -649,6 +651,11 @@ function editNoteSave(){
       delta[l.jobId] = (delta[l.jobId]||0) + (q - Number(snap.lines[i].qty));
       l.qty = q;
     }
+    if (!l.convertedTo && $('edN'+i)) {
+      var np = $('edN'+i).value.trim(), nb = $('edB'+i).value.trim();
+      if (!np || !nb) { err('รายการที่ '+(i+1)+': P/No และบิลรับเข้าห้ามว่าง'); return; }
+      if (np !== String(l.partName||'') || nb !== String(l.bill||'')) { l._np = np; l._nb = nb; l._oc = String(snap.lines[i].custLot||''); }
+    }
     l.proLot = $('edP'+i).value.trim(); l.custLot = $('edC'+i).value.trim();
     newLines.push(l);
   }
@@ -669,6 +676,31 @@ function editNoteSave(){
       var a = k.split('\u0001'), ov = convOverage(a[0], a[1], notes);
       if (_grp[k] > ov + 0.0001) throw { user: '🚫 ลบบรรทัดที่ผูก '+a[0]+' ไม่ได้ — ยอดใน INV ยังรวมจำนวนนี้อยู่ (ส่วนเกินที่ลบได้ '+Math.max(0,ov)+' แต่จะลบ '+_grp[k]+')' };
     });
+    // แก้ P/No / บิลรับเข้า → หา job ใน JM (ลูกค้าเดียวกัน, ยังไม่ปิด) แล้วย้ายสต็อก · ไม่พบ = แก้เฉพาะข้อความ (ต้องยืนยัน)
+    var _nrm = function(v){ return String(v||'').replace(/\s+/g,'').toUpperCase(); };
+    var relinkNote = {};
+    newLines.forEach(function(l, k){
+      if (l._np === undefined) return;
+      var np = l._np, nb = l._nb, oc = l._oc, oldJob = l.jobId, q = Number(l.qty||0);
+      delete l._np; delete l._nb; delete l._oc;
+      var cand = jobItems.filter(function(j){
+        return !j.closed && (j.customer||'') === (cur.customer||'') && _nrm(j.partName) === _nrm(np) && _nrm(j.bill) === _nrm(nb);
+      }).sort(function(a,b){ return (b.id === oldJob ? 1 : 0) - (a.id === oldJob ? 1 : 0); })[0];
+      if (cand) {
+        var oj = jobItems.find(function(x){ return x.id === oldJob; });
+        if (oj && (oj.unit||'pcs') !== (cand.unit||'pcs')) throw { user: '🚫 รายการที่ '+(k+1)+': หน่วยของบิลใหม่ไม่ตรงกับบิลเดิม (ชิ้น/กก.) — ย้ายไม่ได้' };
+        if (cand.id !== oldJob) {
+          delta[oldJob] = (delta[oldJob]||0) - q;
+          delta[cand.id] = (delta[cand.id]||0) + q;
+          l.jobId = cand.id; relinkNote[k] = 'ย้ายสต็อกไปบิลใหม่';
+        }
+        l.bill = cand.bill || nb; l.partName = cand.partName || np; l.unit = cand.unit || l.unit || 'pcs';
+        if (String(l.custLot||'') === oc && cand.custLot) l.custLot = cand.custLot;
+      } else {
+        if (!window.confirm('รายการที่ '+(k+1)+': ไม่พบ "'+np+'" บิล "'+nb+'" ใน Job Master ของลูกค้านี้\n\nกด OK = แก้เฉพาะข้อความในใบนี้ (สต็อกยังหักจากบิลเดิม)\nกด Cancel = ยกเลิกการบันทึก')) throw { user: 'ยกเลิกการบันทึก — ตรวจ P/No และบิลรับเข้าอีกครั้ง' };
+        l.bill = nb; l.partName = np; relinkNote[k] = 'แก้เฉพาะข้อความ — สต็อกยังผูกบิลเดิม';
+      }
+    });
     // ตรวจคงเหลือ: จำนวนที่เพิ่มขึ้นสุทธิต่อบิล ต้องไม่เกินคงเหลือ (คงเหลือล่าสุดหักจำนวนเดิมของใบนี้ไปแล้ว)
     var bad = Object.keys(delta).filter(function(jid){
       if (delta[jid] <= 0.0001) return false;
@@ -685,6 +717,9 @@ function editNoteSave(){
       var chk = $('edD'+k);
       if (chk && chk.checked) { ch.push(ol.convertedTo ? ('ลบรายการส่วนเกินที่ผูก '+ol.convertedTo+': '+ol.partName+' ('+ol.qty+') — INV จริงมียอดน้อยกว่า') : ('ลบรายการ '+ol.partName+' ('+ol.qty+')')); return; }
       var nl = newLines[nj++]; var t = [];
+      if ((nl.partName||'') !== (ol.partName||'')) t.push('P/No "'+(ol.partName||'')+'" → "'+(nl.partName||'')+'"');
+      if ((nl.bill||'') !== (ol.bill||'')) t.push('บิลรับเข้า "'+(ol.bill||'')+'" → "'+(nl.bill||'')+'"');
+      if (relinkNote[nj-1]) t.push('('+relinkNote[nj-1]+')');
       if (Number(nl.qty) !== Number(ol.qty)) t.push('จำนวน '+ol.qty+' → '+nl.qty);
       if ((nl.proLot||'') !== (ol.proLot||'')) t.push('Pro Lot No. "'+(ol.proLot||'')+'" → "'+(nl.proLot||'')+'"');
       if ((nl.custLot||'') !== (ol.custLot||'')) t.push('Cust. Lot No. "'+(ol.custLot||'')+'" → "'+(nl.custLot||'')+'"');
