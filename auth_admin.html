@@ -490,6 +490,7 @@ function renderTable() {
         tabsButtonHtml(pin, sys.key, role, perms) +
         nobillButtonHtml(pin, sys.key, role, perms) +
         manualDoseButtonHtml(pin, sys.key, role, perms) +
+        poAckButtonHtml(pin, sys.key, role, perms) +
         stockOverrideButtonHtml(pin, sys.key, role, perms) +
         '</div></td>';
     });
@@ -629,6 +630,23 @@ function manualDoseButtonHtml(pin, sysKey, role, perms) {
 }
 
 // ══════════════════════════════════════
+//  "ต้องรับทราบใบสั่งผลิต" — เฉพาะระบบที่ poAckApprovable:true (B1/B2/R1)
+// ══════════════════════════════════════
+// คนที่ติ๊ก = ได้ป๊อปอัปบังคับรับทราบ (ใส่ชื่อ) + เตือนซ้ำทุก 30 นาทีถ้ายังไม่เริ่มรอบแรก
+// ไม่ติ๊ก = ไม่มีป๊อปอัป ดูใบสั่งผลิตผ่านแถบด้านบนได้อย่างเดียว (admin ไม่ได้อัตโนมัติ ต้องติ๊กเอง)
+function poAckButtonHtml(pin, sysKey, role, perms) {
+  var def = systemDef(sysKey);
+  if (!def || !def.poAckApprovable) return '';
+  if (role !== 'operator' && role !== 'admin') return '';
+  var key = sysKey + CentralAuth.POACK_SUFFIX;
+  var can = perms[key] === true;
+  return '<label class="tabs-btn' + (can ? ' nobill-on' : '') + '" style="display:flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;" title="ติ๊ก = ต้องกดรับทราบใบสั่งผลิต (ใส่ชื่อ) และเตือนซ้ำทุก 30 นาที">' +
+    '<input type="checkbox" style="margin:0;" ' + (can?'checked':'') + ' onchange="onPoAckToggle(\'' + pin + '\',\'' + sysKey + '\',this.checked)">' +
+    (can ? '✅ ต้องรับทราบใบสั่ง' : 'ต้องรับทราบใบสั่ง') +
+  '</label>';
+}
+
+// ══════════════════════════════════════
 //  สิทธิ์ "ข้ามตรวจสอบคงเหลือ" (โหมดแก้ไขสต๊อกเก่า) — เฉพาะระบบที่ stockOverrideApprovable:true (job_master)
 // ══════════════════════════════════════
 // ทำงานแบบเดียวกับ nobillButtonHtml/manualDoseButtonHtml ทุกประการ แต่เป็นสิทธิ์แยกอิสระของตัวเอง
@@ -754,6 +772,17 @@ function onManualDoseToggle(pin, sysKey, checked) {
   else delete users[pin].permissions[key];
   renderTable();
   persistUsers((checked ? 'เพิ่ม' : 'ถอน') + 'สิทธิ์อนุมัติเติมมือ — ' + (users[pin].name || pin) + ' · ' + labelForSystem(sysKey));
+}
+
+// ── "ต้องรับทราบใบสั่งผลิต" ต่อระบบ (เก็บเป็น permissions[sysKey+'_poack'] = true/false) ──
+function onPoAckToggle(pin, sysKey, checked) {
+  if (!users[pin]) users[pin] = { name:'', permissions:{} };
+  if (!users[pin].permissions) users[pin].permissions = {};
+  var key = sysKey + CentralAuth.POACK_SUFFIX;
+  if (checked) users[pin].permissions[key] = true;
+  else delete users[pin].permissions[key];
+  renderTable();
+  persistUsers((checked ? 'เพิ่ม' : 'ถอน') + 'สิทธิ์ต้องรับทราบใบสั่งผลิต — ' + (users[pin].name || pin) + ' · ' + labelForSystem(sysKey));
 }
 
 // ── สิทธิ์ "ข้ามตรวจสอบคงเหลือ" ต่อระบบ (เก็บเป็น permissions[sysKey+'_stockoverride'] = true/false) ──

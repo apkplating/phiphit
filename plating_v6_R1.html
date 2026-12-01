@@ -6934,6 +6934,7 @@ var TAB_IDS = ['entry','summary','history','chart','chem','thick','qa','job','mc
 var currentRole = null;
 var currentTabs = null; // null = ทุกแท็บ, หรือ array ของ tab id ที่อนุญาต
 var currentUserName = ''; // ชื่อผู้ล็อกอิน — ใช้แสดงในประวัติเวลาอนุมัติ "ไม่ระบุบิล"
+var currentPoAck = false; // ต้องรับทราบใบสั่งผลิต (ติ๊กรายคนใน auth_admin) — false = ไม่มีป๊อปอัป ดูผ่านแถบด้านบนได้อย่างเดียว
 var currentNobillApprove = false; // สิทธิ์อนุมัติ "บันทึกแบบไม่ระบุบิล" — ตั้งจากหน้า auth_admin แยกจาก role หลัก (admin ได้ true เสมอ)
 
 function checkPin() {
@@ -6959,9 +6960,10 @@ function checkPin() {
     currentTabs = result.tabs;
     currentUserName = (result.user && result.user.name) || '';
     currentNobillApprove = !!result.nobillApprove;
+    currentPoAck = !!result.poAck;
     try { sessionStorage.setItem('plating_v6_r1_pin', input); } catch(e){}
     showApp(currentRole);
-    showPOPopup('R1');
+    if (currentPoAck) showPOPopup('R1'); else startPOStatusBar('R1'); // ไม่ต้องรับทราบ = ดูผ่านแถบด้านบนอย่างเดียว
   });
 }
 
@@ -11290,6 +11292,7 @@ async function poTick(lineFilter) {
 
 // ใบสั่งที่ยังไม่เคยมีใครรับทราบ → เด้งทันที / รับทราบแล้วแต่เกิน 30 นาทีและยังไม่มีรอบแรก → เตือนซ้ำ
 function poCheckAlerts(lineFilter, items, acks) {
+  if (!currentPoAck) return; // เฉพาะผู้ที่ถูกติ๊ก "ต้องรับทราบใบสั่งผลิต" ใน auth_admin
   if (document.getElementById('poPopupOverlay')) return;
   var now = Date.now(), need = [], hasNew = false;
   items.forEach(function(it) {

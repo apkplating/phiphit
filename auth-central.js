@@ -197,7 +197,7 @@
       ]
     },
     {
-      key: 'plating_v4', label: 'B1 — Barrel 1', group: 'สายการผลิต', nobillApprovable: true, manualDoseApprovable: true,
+      key: 'plating_v4', label: 'B1 — Barrel 1', group: 'สายการผลิต', nobillApprovable: true, manualDoseApprovable: true, poAckApprovable: true,
       tabs: [
         { id: 'entry',    label: 'กรอกรายรอบ' },
         { id: 'summary',  label: 'สรุปวันนี้' },
@@ -213,7 +213,7 @@
       ]
     },
     {
-      key: 'plating_v5_b2', label: 'B2 — Barrel 2', group: 'สายการผลิต', nobillApprovable: true, manualDoseApprovable: true,
+      key: 'plating_v5_b2', label: 'B2 — Barrel 2', group: 'สายการผลิต', nobillApprovable: true, manualDoseApprovable: true, poAckApprovable: true,
       tabs: [
         { id: 'entry',    label: 'กรอกรายรอบ' },
         { id: 'summary',  label: 'สรุปวันนี้' },
@@ -229,7 +229,7 @@
       ]
     },
     {
-      key: 'plating_v6_r1', label: 'R1 — Rack 1', group: 'สายการผลิต', nobillApprovable: true, manualDoseApprovable: true,
+      key: 'plating_v6_r1', label: 'R1 — Rack 1', group: 'สายการผลิต', nobillApprovable: true, manualDoseApprovable: true, poAckApprovable: true,
       tabs: [
         { id: 'entry',    label: 'กรอกรายรอบ' },
         { id: 'summary',  label: 'สรุปวันนี้' },
@@ -275,6 +275,12 @@
   // แยกอิสระจาก NOBILL_SUFFIX — ตั้งแยกกันได้ตามหน้างานจริงของแต่ละคน
   // ถ้าไม่มีคีย์นี้ (undefined) = อนุมัติไม่ได้ (ค่า default) — ยกเว้น role เป็น admin ซึ่งอนุมัติได้เสมอ
   var MANUALDOSE_SUFFIX = '_manualdose';
+
+  // คีย์ boolean permission เสริม — "ต้องรับทราบใบสั่งผลิต" เฉพาะระบบที่ poAckApprovable:true (plating_v4/v5_b2/v6_r1)
+  // เก็บเป็น permissions[key + POACK_SUFFIX] = true — คนที่ติ๊กจะได้ป๊อปอัปบังคับรับทราบ (ใส่ชื่อ) + เตือนซ้ำทุก 30 นาที
+  // ต่างจากสิทธิ์อื่น: role admin "ไม่ได้" รับสิทธิ์นี้อัตโนมัติ (เป็นหน้าที่ ไม่ใช่อำนาจ) — ต้องติ๊กรายคน
+  // ไม่มีคีย์นี้ = ไม่ต้องรับทราบ (ดูใบสั่งผลิตผ่านแถบด้านบนได้อย่างเดียว) — ไม่ต้องใส่เลข PIN ในโค้ด
+  var POACK_SUFFIX = '_poack';
 
   // คีย์ boolean permission เสริม — สิทธิ์ "แก้ไขรายการรับเข้า" เฉพาะระบบที่ editInApprovable:true (ตอนนี้คือ chem_master)
   // เก็บเป็น permissions[key + EDITIN_SUFFIX] = true — แยกอิสระจากสิทธิ์อื่นๆ ทำงานแบบเดียวกับ NOBILL_SUFFIX/MANUALDOSE_SUFFIX
@@ -325,6 +331,12 @@
   function canApproveManualDose(systemKey, role, perms) {
     if (role === 'admin') return true;
     return !!(perms && perms[systemKey + MANUALDOSE_SUFFIX] === true);
+  }
+
+  // คืนค่า boolean ว่าผู้ใช้นี้ "ต้องรับทราบใบสั่งผลิต" ของระบบนี้หรือไม่ (ติ๊กรายคนเท่านั้น — admin ไม่ได้อัตโนมัติ)
+  function needsPoAck(systemKey, role, perms) {
+    if (role === 'none') return false;
+    return !!(perms && perms[systemKey + POACK_SUFFIX] === true);
   }
 
   // คืนค่า boolean ว่าสิทธิ์นี้แก้ไขรายการรับเข้าของระบบนี้ได้หรือไม่
@@ -406,6 +418,7 @@
         tabs: resolveTabs(systemKey, role, perms),
         nobillApprove: canApproveNobill(systemKey, role, perms),
         manualDoseApprove: canApproveManualDose(systemKey, role, perms),
+        poAck: needsPoAck(systemKey, role, perms),
         editInApprove: canApproveEditIn(systemKey, role, perms),
         stockOverrideApprove: canApproveStockOverride(systemKey, role, perms),
         user: { pin: pin, name: user.name || '', permissions: perms, signature: user.signature || null }
@@ -432,6 +445,7 @@
     TABS_SUFFIX: TABS_SUFFIX,
     NOBILL_SUFFIX: NOBILL_SUFFIX,
     MANUALDOSE_SUFFIX: MANUALDOSE_SUFFIX,
+    POACK_SUFFIX: POACK_SUFFIX,
     EDITIN_SUFFIX: EDITIN_SUFFIX,
     STOCKOVERRIDE_SUFFIX: STOCKOVERRIDE_SUFFIX,
     fetchUsers: fetchUsers,
@@ -441,6 +455,7 @@
     resolveTabs: resolveTabs,
     canApproveNobill: canApproveNobill,
     canApproveManualDose: canApproveManualDose,
+    needsPoAck: needsPoAck,
     canApproveEditIn: canApproveEditIn,
     canApproveStockOverride: canApproveStockOverride
   };
