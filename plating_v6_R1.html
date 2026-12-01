@@ -464,9 +464,12 @@ if ('caches' in window) {
 <!-- ── PO Status Bar ── -->
 <div id="poStatusBar" style="display:none;background:#1e3a5f;color:#fff;padding:0;position:fixed;left:0;right:0;z-index:198;font-family:'IBM Plex Sans Thai',sans-serif;">
   <div style="padding:6px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+    <button id="poStatusToggle" onclick="poTogglePanel()" style="background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:8px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;">▼ ทั้งหมด</button>
+    <span id="poStatusSummary" style="font-size:11px;font-weight:700;color:#fde68a;white-space:nowrap;"></span>
     <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;overflow-x:auto;" id="poStatusItems"></div>
     <div style="font-size:10px;color:#93c5fd;white-space:nowrap;" id="poStatusUpdated"></div>
   </div>
+  <div id="poStatusPanel" style="display:none;position:absolute;top:100%;left:0;right:0;max-height:60vh;overflow-y:auto;background:#16305e;border-top:1px solid rgba(255,255,255,.25);box-shadow:0 14px 30px rgba(0,0,0,.45);"></div>
 </div>
 
 <div class="app-header">
@@ -10917,7 +10920,7 @@ function _buildItems(orders, liveRows, lineFilter) {
       }
       var pct = Math.min(100, Math.round(done / it.qty * 100));
       items.push({
-        poDate:it.poDate||po.date, customer:it.customer, partNo:it.partNo,
+        poDate:it.poDate||po.date, poId:po.id, poTs:poTs, key:poAckKey(po.id, lineFilter, it.partNo), customer:it.customer, partNo:it.partNo,
         partName:it.partName, qty:it.qty, unit:it.unit||'pcs',
         done:done, pct:pct, complete:done >= it.qty
       });
@@ -10986,89 +10989,212 @@ async function fetchActual() {
   return liveRows;
 }
 
-async function fetchPOStatus(lineFilter) {
-  var now = Date.now();
-  // ใช้ cache ถ้าไม่เกิน TTL
-  if (_poOrdersCache && _poActualCache && (now - _poCacheTime) < PO_CACHE_TTL) {
-    return _buildItems(_poOrdersCache, _poActualCache, lineFilter);
-  }
-  // fetch ทั้งสองพร้อมกัน (ไม่รอทีละอัน)
-  var results = await Promise.all([fetchPOOrders(), fetchActual()]);
-  _poOrdersCache = results[0];
-  _poActualCache = results[1];
-  _poCacheTime   = now;
-  return _buildItems(_poOrdersCache, _poActualCache, lineFilter);
-}
 
 // เคลียร์ cache เมื่อมีการบันทึกใหม่
 window.addEventListener('storage', function(e) {
   if (e.key === 'po_updated') { _poOrdersCache = null; _poActualCache = null; }
 });
 
-// ── Popup ครั้งแรกตอน login ──
-async function showPOPopup(lineFilter) {
+// ═══════════════════════════════════════════════════════════════
+//  PO รับทราบ (ระบุชื่อ) + เตือนซ้ำทุก 30 นาที (เฉพาะรายการที่ยังไม่เริ่มรอบแรก)
+//  บันทึกการรับทราบลง NAS โหนด po-acks-YYYY-MM-DD (หน้า production_order.html ดึงไปแสดง)
+// ═══════════════════════════════════════════════════════════════
+var PO_ACK_BASE  = 'https://platingapp-92e21-c1346-default-rtdb.asia-southeast1.firebasedatabase.app/po-acks-';
+var PO_REMIND_MS = 30 * 60 * 1000;   // เตือนซ้ำทุก 30 นาที ถ้ายังไม่เริ่มรอบแรก
+var _poPanelOpen = false;
+var _poLastItems = [];
+var _poLastAcks  = {};
+var _poBound     = false;
+var _poPopupItems = [];
+var _poPopupMode  = 'login';
+
+function poSafe(s) { return String(s||'').replace(/[^A-Za-z0-9_-]/g, '_'); }
+function poAckKey(poId, line, partNo) { return poSafe(poId) + '__' + poSafe(line) + '__' + poSafe(String(partNo||'').toUpperCase()); }
+function poPad(n) { return String(n).padStart(2, '0'); }
+function poHM(ms) { var d = new Date(ms); return poPad(d.getHours()) + ':' + poPad(d.getMinutes()); }
+function poEsc(s) { return String(s||'').replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function poTsMs(ts) { var t = Date.parse(String(ts||'').replace(' ', 'T')); return isNaN(t) ? 0 : t; }
+
+// อ่านข้อมูลรับทราบของวัน (รวมสำรองในเครื่องกรณีเขียน NAS ไม่สำเร็จ)
+async function fetchPOAcks(date) {
+  var remote = {};
+  try {
+    var r = await fetch(PO_ACK_BASE + date + '.json', { cache: 'no-store' });
+    if (r.ok) { var d = await r.json(); if (d && typeof d === 'object') remote = d; }
+  } catch (e) {}
+  try {
+    var loc = JSON.parse(localStorage.getItem('po_ack_local_' + date) || '{}');
+    var resend = {};
+    Object.keys(loc).forEach(function(k) {
+      var l = loc[k];
+      if (!remote[k] || (remote[k].at || 0) < (l.at || 0)) { remote[k] = l; resend[k] = l; }
+    });
+    if (Object.keys(resend).length) {
+      fetch(PO_ACK_BASE + date + '.json', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(resend) })
+        .then(function(rr) { if (rr.ok) { try { localStorage.removeItem('po_ack_local_' + date); } catch (e) {} } })
+        .catch(function() {});
+    }
+  } catch (e) {}
+  return remote;
+}
+
+// บันทึกการรับทราบของรายการที่แสดงในป๊อปอัป
+async function poSaveAcks(lineFilter, items, name, type) {
+  var date = isoDate(new Date());
+  var now = Date.now();
+  var prev = await fetchPOAcks(date);
+  var patch = {};
+  items.forEach(function(it) {
+    var p = prev[it.key] || {};
+    var hist = Array.isArray(p.history) ? p.history.slice(-29) : [];
+    hist.push({ name: name, at: now, type: type });
+    patch[it.key] = {
+      poId: it.poId, date: date, line: lineFilter,
+      partNo: String(it.partNo||'').toUpperCase(), partName: it.partName || '', customer: it.customer || '',
+      name: name, at: now, atStr: date + ' ' + poHM(now),
+      count: (p.count || 0) + 1, firstName: p.firstName || name, firstAt: p.firstAt || now,
+      history: hist
+    };
+  });
+  var ok = false;
+  try {
+    var r = await fetch(PO_ACK_BASE + date + '.json', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+    ok = r.ok;
+  } catch (e) { ok = false; }
+  if (!ok) {
+    try {
+      var loc = JSON.parse(localStorage.getItem('po_ack_local_' + date) || '{}');
+      Object.keys(patch).forEach(function(k) { loc[k] = patch[k]; });
+      localStorage.setItem('po_ack_local_' + date, JSON.stringify(loc));
+    } catch (e) {}
+  }
+  Object.keys(patch).forEach(function(k) { _poLastAcks[k] = patch[k]; });
+  return ok;
+}
+
+async function fetchPOStatus(lineFilter) {
+  var now = Date.now();
+  // ใช้ cache ถ้าไม่เกิน TTL
+  if (_poOrdersCache && _poActualCache && (now - _poCacheTime) < PO_CACHE_TTL) {
+    return _buildItems(_poOrdersCache, _poActualCache, lineFilter);
+  }
+  // ดึงใบสั่งก่อน — ถ้าวันนี้ไม่มีรายการของสายนี้ ไม่ต้องโหลดยอดผลิต (ลดโหลดตอนว่าง)
+  var orders = await fetchPOOrders();
+  var today = isoDate(new Date());
+  var has = orders.some(function(po) {
+    return po.date === today && (po.items || []).some(function(it) { return it.qty && (it.line === lineFilter || it.line === 'ALL'); });
+  });
+  var actual = has ? await fetchActual() : [];
+  _poOrdersCache = orders;
+  _poActualCache = actual;
+  _poCacheTime   = now;
+  return _buildItems(_poOrdersCache, _poActualCache, lineFilter);
+}
+
+// ── Popup รับทราบ: login / ใบสั่งใหม่-แก้ไข / เตือนซ้ำ (ยังไม่เริ่มรอบแรก) ──
+async function showPOPopup(lineFilter, opts) {
+  opts = opts || {};
   PO_LINE_FILTER = lineFilter;
   var old = document.getElementById('poPopupOverlay');
   if (old) old.remove();
-
-  // ── โหลด PO orders ก่อน (เร็ว) แล้ว render popup ทันทีโดยไม่รอ actual ──
-  var orders = [];
-  try {
-    var r0 = await fetch(PO_FB_PATH);
-    if (r0.ok) {
-      var d0 = await r0.json();
-      orders = Array.isArray(d0) ? d0 : (d0 ? Object.values(d0) : []);
-    }
-  } catch(e) {}
-
-  var pending = [];
+  var mode = opts.mode || 'login';
+  var pending = opts.items;
   var today = isoDate(new Date());
-  orders.forEach(function(po) {
-    if (po.date !== today) return; // ใบสั่งผลิตของวันนี้เท่านั้น
-    (po.items||[]).forEach(function(it) {
-      if (it.line !== lineFilter && it.line !== 'ALL') return;
-      if (!it.qty) return;
-      var jigsArr = it.jigs || (it.jig ? [{ jig: it.jig, perUnit: it.jigPerUnit||0, count: it.jigCount||0 }] : []);
-      pending.push({ poDate:po.date, customer:it.customer, partNo:it.partNo,
-        partName:it.partName, qty:it.qty, unit:it.unit||'pcs', done:0, pct:0, complete:false,
-        jigs: jigsArr, jigReason: it.jigReason||'' });
+
+  if (!pending) {
+    var orders = [];
+    try {
+      var r0 = await fetch(PO_FB_PATH);
+      if (r0.ok) {
+        var d0 = await r0.json();
+        orders = Array.isArray(d0) ? d0 : (d0 ? Object.values(d0) : []);
+      }
+    } catch (e) {}
+    pending = [];
+    orders.forEach(function(po) {
+      if (po.date !== today) return; // ใบสั่งผลิตของวันนี้เท่านั้น
+      var poTs = po.timestamp || (po.date ? po.date + ' 00:00' : '');
+      (po.items || []).forEach(function(it) {
+        if (it.line !== lineFilter && it.line !== 'ALL') return;
+        if (!it.qty) return;
+        var jigsArr = it.jigs || (it.jig ? [{ jig: it.jig, perUnit: it.jigPerUnit||0, count: it.jigCount||0 }] : []);
+        pending.push({ poDate: po.date, poId: po.id, poTs: poTs, key: poAckKey(po.id, lineFilter, it.partNo),
+          customer: it.customer, partNo: it.partNo, partName: it.partName, qty: it.qty, unit: it.unit || 'pcs',
+          done: null, pct: 0, complete: false, jigs: jigsArr, jigReason: it.jigReason || '' });
+      });
     });
-  });
+  } else {
+    // รายการจาก _buildItems ไม่มีจิ๊ก — เติมจากใบสั่งใน cache
+    pending = pending.map(function(it) {
+      var jigsArr = [], jr = '';
+      (_poOrdersCache || []).forEach(function(po) {
+        if (po.id !== it.poId) return;
+        (po.items || []).forEach(function(x) {
+          if (String(x.partNo||'').toUpperCase() !== String(it.partNo||'').toUpperCase()) return;
+          jigsArr = x.jigs || (x.jig ? [{ jig: x.jig, perUnit: x.jigPerUnit||0, count: x.jigCount||0 }] : []);
+          jr = x.jigReason || '';
+        });
+      });
+      var c = {}; for (var k in it) c[k] = it[k];
+      c.jigs = jigsArr; c.jigReason = jr;
+      return c;
+    });
+  }
 
   if (!pending.length) { startPOStatusBar(lineFilter); return; }
+  _poPopupItems = pending;
+  _poPopupMode  = mode;
 
-  var esc2 = function(s){ return String(s||'').replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); };
-
+  var now = Date.now();
   var rows = pending.map(function(it) {
-    var jigCell = it.jigs.length
-      ? it.jigs.map(function(j){ return '<div>🔧 '+esc2(j.jig)+' — '+Number(j.perUnit).toLocaleString()+' ชิ้น/รอบ</div>'; }).join('') +
-        (it.jigReason ? '<div style="color:#94a3b8;">หมายเหตุ: '+esc2(it.jigReason)+'</div>' : '')
+    var jigCell = (it.jigs && it.jigs.length)
+      ? it.jigs.map(function(j){ return '<div>🔧 ' + poEsc(j.jig) + ' — ' + Number(j.perUnit).toLocaleString() + ' ชิ้น/รอบ</div>'; }).join('') +
+        (it.jigReason ? '<div style="color:#94a3b8;">หมายเหตุ: ' + poEsc(it.jigReason) + '</div>' : '')
       : '<span style="color:#cbd5e1;">—</span>';
+    var known = (it.done !== null && it.done !== undefined);
+    var pct = known ? it.pct : 0;
+    var barColor = pct >= 80 ? '#16a34a' : pct >= 40 ? '#d97706' : '#3b82f6';
+    var ack = _poLastAcks[it.key];
+    var sub = '';
+    if (mode === 'remind') {
+      var mins = Math.max(0, Math.round((now - poTsMs(it.poTs)) / 60000));
+      sub = '<div style="font-size:10px;color:#b45309;font-weight:700;margin-top:3px;">⏰ สั่งมาแล้ว ' + mins + ' นาที ยังไม่มีรอบแรก' +
+            (ack ? ' · รับทราบล่าสุด: ' + poEsc(ack.name) + ' ' + poHM(ack.at) : '') + '</div>';
+    }
     return '<tr style="border-top:1px solid #e2e8f0;">' +
-      '<td style="padding:7px 10px;font-size:11px;color:#64748b;">' + esc2(it.poDate) + '</td>' +
-      '<td style="padding:7px 10px;font-size:12px;font-weight:600;">' + esc2(it.customer) + '</td>' +
-      '<td style="padding:7px 10px;font-size:11px;font-family:monospace;">' + esc2(it.partNo) + '</td>' +
-      '<td style="padding:7px 10px;font-size:12px;">' + esc2(it.partName) + '</td>' +
+      '<td style="padding:7px 10px;font-size:11px;color:#64748b;">' + poEsc(it.poDate) + '</td>' +
+      '<td style="padding:7px 10px;font-size:12px;font-weight:600;">' + poEsc(it.customer) + '</td>' +
+      '<td style="padding:7px 10px;font-size:11px;font-family:monospace;">' + poEsc(it.partNo) + '</td>' +
+      '<td style="padding:7px 10px;font-size:12px;">' + poEsc(it.partName) + sub + '</td>' +
       '<td style="padding:7px 10px;font-size:10px;">' + jigCell + '</td>' +
       '<td style="padding:7px 10px;text-align:center;">' +
         '<div style="font-size:13px;font-weight:800;color:#0f2044;">' + Number(it.qty).toLocaleString() + ' <span style="font-size:10px;color:#94a3b8;">' + (it.unit==='kg'?'กก.':'ชิ้น') + '</span></div>' +
-        '<div style="background:#e2e8f0;border-radius:99px;height:5px;margin-top:4px;"><div style="height:100%;width:0%;background:#3b82f6;border-radius:99px;" class="po-pbar-' + esc2(it.partNo) + '"></div></div>' +
-        '<div style="font-size:10px;color:#94a3b8;font-weight:700;" class="po-ppct-' + esc2(it.partNo) + '">กำลังโหลด...</div>' +
+        '<div style="background:#e2e8f0;border-radius:99px;height:5px;margin-top:4px;"><div style="height:100%;width:' + pct + '%;background:' + barColor + ';border-radius:99px;" class="po-pbar-' + it.key + '"></div></div>' +
+        '<div style="font-size:10px;color:' + (known ? barColor : '#94a3b8') + ';font-weight:700;" class="po-ppct-' + it.key + '">' + (known ? pct + '%' : 'กำลังโหลด...') + '</div>' +
       '</td>' +
     '</tr>';
   }).join('');
+
+  var titles = {
+    login:  ['📋 ใบสั่งผลิตวันนี้ — สาย ' + lineFilter, pending.length + ' รายการที่ต้องผลิต', 'ယနေ့ထုတ်လုပ်မှုအမိန့်စာ'],
+    'new':  ['🆕 มีใบสั่งผลิตใหม่/แก้ไข — สาย ' + lineFilter, pending.length + ' รายการ — กรุณารับทราบ', 'ထုတ်လုပ်မှုအမိန့်စာ အသစ်/ပြင်ဆင်ထားသည်'],
+    remind: ['⏰ เตือน: ยังไม่เริ่มผลิต — สาย ' + lineFilter, pending.length + ' รายการ ยังไม่มีรอบแรก (เตือนทุก 30 นาที)', 'ထုတ်လုပ်မှု မစတင်သေးပါ (မိနစ် ၃၀ တိုင်း သတိပေးမည်)']
+  };
+  var tt = titles[mode] || titles.login;
+  var headBg = mode === 'remind' ? 'linear-gradient(135deg,#92400e,#b45309)' : 'linear-gradient(135deg,#0f2044,#16305e)';
+  var savedName = '';
+  try { savedName = localStorage.getItem('po_ack_name') || ''; } catch (e) {}
+  if (typeof currentUserName !== 'undefined' && currentUserName) savedName = currentUserName;
 
   var overlay = document.createElement('div');
   overlay.id = 'poPopupOverlay';
   overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,32,68,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
   overlay.innerHTML =
-    '<div style="background:#fff;border-radius:16px;width:100%;max-width:760px;max-height:85vh;overflow-y:auto;box-shadow:0 24px 64px rgba(0,0,0,.35);">' +
-      '<div style="background:linear-gradient(135deg,#0f2044,#16305e);color:#fff;padding:14px 18px;border-radius:16px 16px 0 0;display:flex;align-items:center;justify-content:space-between;">' +
-        '<div>' +
-          '<div style="font-size:14px;font-weight:700;">📋 ใบสั่งผลิตวันนี้ — สาย ' + lineFilter + '</div>' +
-          '<div style="font-size:11px;color:#93c5fd;margin-top:2px;">' + pending.length + ' รายการที่ต้องผลิต</div>' +
-        '</div>' +
-        '<button onclick="closePOPopup()" style="background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:#fff;padding:5px 12px;border-radius:8px;cursor:pointer;font-family:inherit;font-size:12px;">ปิด ✕</button>' +
+    '<div style="background:#fff;border-radius:16px;width:100%;max-width:760px;max-height:88vh;overflow-y:auto;box-shadow:0 24px 64px rgba(0,0,0,.35);">' +
+      '<div style="background:' + headBg + ';color:#fff;padding:14px 18px;border-radius:16px 16px 0 0;">' +
+        '<div style="font-size:14px;font-weight:700;">' + tt[0] + '</div>' +
+        '<div style="font-size:11px;color:#fde68a;margin-top:2px;">' + tt[1] + '</div>' +
+        '<div style="font-size:11px;color:#bfdbfe;margin-top:1px;">' + tt[2] + '</div>' +
       '</div>' +
       '<table style="width:100%;border-collapse:collapse;">' +
         '<thead><tr style="background:#f8fafc;">' +
@@ -11081,71 +11207,103 @@ async function showPOPopup(lineFilter) {
         '</tr></thead>' +
         '<tbody>' + rows + '</tbody>' +
       '</table>' +
-      '<div style="padding:12px 16px;border-top:1px solid #e2e8f0;text-align:right;">' +
-        '<button onclick="closePOPopup()" style="background:#0f2044;color:#fff;border:none;padding:9px 24px;border-radius:9px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:700;">รับทราบ — เริ่มผลิต</button>' +
+      '<div style="padding:12px 16px;border-top:1px solid #e2e8f0;display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;justify-content:flex-end;">' +
+        '<div style="flex:1;min-width:200px;">' +
+          '<div style="font-size:11px;color:#475569;font-weight:700;margin-bottom:3px;">ชื่อผู้รับทราบ <span style="color:#94a3b8;font-weight:400;">/ အသိအမှတ်ပြုသူအမည်</span></div>' +
+          '<input id="poAckName" type="text" autocomplete="off" value="' + poEsc(savedName) + '" placeholder="พิมพ์ชื่อผู้รับทราบ" ' +
+            'style="width:100%;padding:9px 11px;border:1.5px solid #cbd5e1;border-radius:9px;font-family:inherit;font-size:14px;box-sizing:border-box;" ' +
+            'onkeydown="if(event.key===\'Enter\')poAckSubmit()">' +
+          '<div id="poAckErr" style="display:none;color:#dc2626;font-size:11px;margin-top:3px;">กรุณาใส่ชื่อผู้รับทราบก่อน</div>' +
+        '</div>' +
+        '<button id="poAckBtn" onclick="poAckSubmit()" style="background:#0f2044;color:#fff;border:none;padding:10px 22px;border-radius:9px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:700;">รับทราบ — เริ่มผลิต<br><span style="font-size:10px;font-weight:400;color:#bfdbfe;">သိရှိပါပြီ — စတင်ထုတ်လုပ်ပါမည်</span></button>' +
       '</div>' +
     '</div>';
-  overlay.addEventListener('click', function(e){ if(e.target===overlay) closePOPopup(); });
   document.body.appendChild(overlay);
   startPOStatusBar(lineFilter);
 
-  // โหลด actual แบบ background แล้วอัปเดต progress bar ใน popup
-  fetchActual().then(function(liveRows) {
-    pending.forEach(function(it) {
-      var pno = (it.partNo||'').toUpperCase();
-      var totalPcs = 0, totalKg = 0;
-      liveRows.forEach(function(b) {
-        if (b.partNo !== pno) return;
-        if (it.poDate && b.date < it.poDate) return; // ก่อนวันที่สั่ง → ไม่นับ
-        totalPcs += Number(b.pcs||0);
-        totalKg  += Number(b.kg||0);
+  // เติมยอดจริง (นับเฉพาะรอบที่เวลา ≥ เวลาสั่งผลิต — กฎเดียวกับแถบสถานะด้านบน)
+  if (pending.some(function(it){ return it.done === null || it.done === undefined; })) {
+    fetchPOStatus(lineFilter).then(function(items) {
+      items.forEach(function(st) {
+        var barColor = st.pct >= 80 ? '#16a34a' : st.pct >= 40 ? '#d97706' : '#3b82f6';
+        document.querySelectorAll('.po-pbar-' + st.key).forEach(function(b){ b.style.width = st.pct + '%'; b.style.background = barColor; });
+        document.querySelectorAll('.po-ppct-' + st.key).forEach(function(p){ p.textContent = st.pct + '%'; p.style.color = barColor; });
       });
-      var weightG = getWeightGForPO(pno);
-      var done;
-      if (it.unit === 'kg') {
-        if (totalKg > 0) done = totalKg;
-        else if (totalPcs > 0 && weightG > 0) done = (totalPcs * weightG) / 1000;
-        else done = totalPcs;
-      } else {
-        if (totalPcs > 0) done = totalPcs;
-        else if (totalKg > 0 && weightG > 0) done = Math.round((totalKg * 1000) / weightG);
-        else done = totalKg;
-      }
-      var pct  = Math.min(100, Math.round(done / it.qty * 100));
-      var barColor = pct >= 80 ? '#16a34a' : pct >= 40 ? '#d97706' : '#3b82f6';
-      var bars = document.querySelectorAll('.po-pbar-' + it.partNo.replace(/[^a-zA-Z0-9]/g,'-'));
-      var pcts = document.querySelectorAll('.po-ppct-' + it.partNo.replace(/[^a-zA-Z0-9]/g,'-'));
-      bars.forEach(function(b){ b.style.width = pct + '%'; b.style.background = barColor; });
-      pcts.forEach(function(p){ p.textContent = pct + '%'; p.style.color = barColor; });
-    });
-  }).catch(function(){});
+    }).catch(function() {});
+  }
+  var inp = document.getElementById('poAckName');
+  if (inp && !inp.value) { try { inp.focus(); } catch (e) {} }
+}
+
+async function poAckSubmit() {
+  var inp = document.getElementById('poAckName');
+  var err = document.getElementById('poAckErr');
+  var btn = document.getElementById('poAckBtn');
+  var name = inp ? (inp.value || '').trim() : '';
+  if (!name) { if (err) err.style.display = 'block'; if (inp) inp.focus(); return; }
+  if (btn) { btn.disabled = true; btn.style.opacity = '.6'; }
+  try { localStorage.setItem('po_ack_name', name); } catch (e) {}
+  var type = _poPopupMode === 'remind' ? 'remind' : (_poPopupMode === 'new' ? 'new' : 'login');
+  var ok = await poSaveAcks(PO_LINE_FILTER, _poPopupItems, name, type);
+  closePOPopup();
+  if (!ok) {
+    var t = document.createElement('div');
+    t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#b45309;color:#fff;padding:10px 16px;border-radius:10px;font-size:12px;z-index:10000;font-family:inherit;';
+    t.textContent = 'บันทึกการรับทราบลงเซิร์ฟเวอร์ไม่สำเร็จ — เก็บไว้ในเครื่องและจะส่งซ้ำอัตโนมัติ';
+    document.body.appendChild(t);
+    setTimeout(function(){ t.remove(); }, 5000);
+  }
 }
 
 function closePOPopup() {
   var old = document.getElementById('poPopupOverlay');
   if (old) old.remove();
-  try {
-    var lastUpdated = localStorage.getItem('po_updated') || Date.now().toString();
-    sessionStorage.setItem('po_ack_' + PO_LINE_FILTER, lastUpdated);
-  } catch(e) {}
   startPOStatusBar(PO_LINE_FILTER);
 }
 
-// ── Sticky status bar ──
+// ── Sticky status bar + ตรวจเตือนทุก 60 วินาที ──
 function startPOStatusBar(lineFilter) {
-  updatePOStatusBar(lineFilter);
+  PO_LINE_FILTER = lineFilter;
+  poTick(lineFilter);
   if (_poStatusTimer) clearInterval(_poStatusTimer);
-  _poStatusTimer = setInterval(function(){ updatePOStatusBar(lineFilter); }, 60000);
-  // รับ broadcast จาก production_order.html — โชว์ popup ขอรับทราบก่อนถ้ายังไม่ได้รับทราบ
-  window.addEventListener('storage', function(e) {
-    if (e.key !== 'po_updated') return;
-    var lastAck = sessionStorage.getItem('po_ack_' + lineFilter) || '0';
-    if (e.newValue && e.newValue !== lastAck) {
-      showPOPopup(lineFilter);
-    } else {
-      updatePOStatusBar(lineFilter);
-    }
+  _poStatusTimer = setInterval(function(){ poTick(lineFilter); }, 60000);
+  if (!_poBound) {
+    _poBound = true;
+    // รับ broadcast จาก production_order.html (แท็บอื่นในเบราว์เซอร์เดียวกัน) — ตรวจทันที
+    window.addEventListener('storage', function(e) {
+      if (e.key !== 'po_updated') return;
+      _poOrdersCache = null; _poActualCache = null;
+      poTick(PO_LINE_FILTER);
+    });
+  }
+}
+
+async function poTick(lineFilter) {
+  try {
+    var items = await fetchPOStatus(lineFilter);
+    var acks = items.length ? await fetchPOAcks(isoDate(new Date())) : {};
+    _poLastItems = items; _poLastAcks = acks;
+    poRenderBar(lineFilter, items, acks);
+    poCheckAlerts(lineFilter, items, acks);
+  } catch (e) {}
+}
+
+// ใบสั่งที่ยังไม่เคยมีใครรับทราบ → เด้งทันที / รับทราบแล้วแต่เกิน 30 นาทีและยังไม่มีรอบแรก → เตือนซ้ำ
+function poCheckAlerts(lineFilter, items, acks) {
+  if (document.getElementById('poPopupOverlay')) return;
+  var now = Date.now(), need = [], hasNew = false;
+  items.forEach(function(it) {
+    if (it.complete) return;
+    var a = acks[it.key];
+    if (!a) { need.push(it); hasNew = true; }
+    else if (it.done <= 0 && (now - (a.at || 0)) >= PO_REMIND_MS) need.push(it);
   });
+  if (need.length) showPOPopup(lineFilter, { items: need, mode: hasNew ? 'new' : 'remind' });
+}
+
+function poTogglePanel() {
+  _poPanelOpen = !_poPanelOpen;
+  poRenderBar(PO_LINE_FILTER, _poLastItems, _poLastAcks);
 }
 
 // ── คำนวณและตั้งค่า top ของ PO bar ตาม live banner จริง ──
@@ -11166,34 +11324,37 @@ function repositionPOBar(visible) {
   }
 }
 
-async function updatePOStatusBar(lineFilter) {
+function poRenderBar(lineFilter, items, acks) {
   var bar = document.getElementById('poStatusBar');
   var itemsEl = document.getElementById('poStatusItems');
   var updEl   = document.getElementById('poStatusUpdated');
+  var panel   = document.getElementById('poStatusPanel');
+  var sumEl   = document.getElementById('poStatusSummary');
+  var togEl   = document.getElementById('poStatusToggle');
   if (!bar || !itemsEl) return;
 
-  var items = await fetchPOStatus(lineFilter);
   var pending = items.filter(function(it){ return !it.complete; });
-
   if (!pending.length) {
-    // ทุกรายการครบแล้ว ซ่อน bar
+    // ทุกรายการครบแล้ว ซ่อน bar (ยังตรวจใบสั่งใหม่ต่อ)
     bar.style.display = 'none';
-    if (_poStatusTimer) { clearInterval(_poStatusTimer); _poStatusTimer = null; }
+    if (panel) panel.style.display = 'none';
+    _poPanelOpen = false;
+    if (typeof repositionPOBar === 'function') repositionPOBar(false);
     return;
   }
 
   bar.style.display = 'block';
   var now = new Date();
-  var timeStr = String(now.getHours()).padStart(2,'0') + ':' + String(now.getMinutes()).padStart(2,'0');
-  if (updEl) updEl.textContent = 'อัปเดต ' + timeStr;
-
-  var esc2 = function(s){ return String(s||'').replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); };
+  if (updEl) updEl.textContent = 'อัปเดต ' + poPad(now.getHours()) + ':' + poPad(now.getMinutes());
+  var notStarted = pending.filter(function(it){ return it.done <= 0; }).length;
+  if (sumEl) sumEl.textContent = 'รอผลิต ' + pending.length + ' รายการ' + (notStarted ? ' · ยังไม่เริ่ม ' + notStarted : '');
+  if (togEl) togEl.textContent = _poPanelOpen ? '▲ ปิด' : '▼ ทั้งหมด';
 
   itemsEl.innerHTML = pending.map(function(it) {
     var barColor = it.pct >= 80 ? '#34d399' : it.pct >= 40 ? '#fbbf24' : '#60a5fa';
     return '<div style="display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.1);border-radius:8px;padding:4px 10px;flex-shrink:0;">' +
-      '<span style="font-size:11px;font-weight:700;color:#e2e8f0;">' + esc2(it.partNo) + '</span>' +
-      '<span style="font-size:10px;color:#93c5fd;">' + esc2(it.customer) + '</span>' +
+      '<span style="font-size:11px;font-weight:700;color:#e2e8f0;">' + poEsc(it.partNo) + '</span>' +
+      '<span style="font-size:10px;color:#93c5fd;">' + poEsc(it.customer) + '</span>' +
       '<div style="display:flex;align-items:center;gap:4px;">' +
         '<div style="width:60px;height:5px;background:rgba(255,255,255,.2);border-radius:99px;overflow:hidden;">' +
           '<div style="height:100%;width:' + it.pct + '%;background:' + barColor + ';border-radius:99px;transition:width .4s;"></div>' +
@@ -11203,7 +11364,51 @@ async function updatePOStatusBar(lineFilter) {
       '<span style="font-size:10px;color:#93c5fd;">' + it.done.toLocaleString() + '/' + it.qty.toLocaleString() + ' ' + (it.unit==='kg'?'กก.':'ชิ้น') + '</span>' +
     '</div>';
   }).join('<span style="color:rgba(255,255,255,.3);font-size:12px;margin:0 4px;">·</span>');
+
+  // แผงรายการแนวตั้ง (กด ▼ ทั้งหมด) — ยังไม่เริ่มขึ้นก่อน
+  if (panel) {
+    if (!_poPanelOpen) { panel.style.display = 'none'; return; }
+    var nowMs = Date.now();
+    var sorted = pending.slice().sort(function(a, b) {
+      var as = a.done <= 0 ? 0 : 1, bs = b.done <= 0 ? 0 : 1;
+      if (as !== bs) return as - bs;
+      return a.pct - b.pct;
+    });
+    panel.innerHTML = sorted.map(function(it) {
+      var barColor = it.pct >= 80 ? '#34d399' : it.pct >= 40 ? '#fbbf24' : '#60a5fa';
+      var a = acks[it.key];
+      var tag = '';
+      if (it.done <= 0) {
+        var mins = Math.max(0, Math.round((nowMs - poTsMs(it.poTs)) / 60000));
+        var late = mins >= 60;
+        tag = '<span style="background:' + (late ? '#dc2626' : '#d97706') + ';color:#fff;font-size:10px;font-weight:700;padding:2px 8px;border-radius:99px;white-space:nowrap;">' + (late ? '⚠ ล่าช้า ' : '⏳ ยังไม่เริ่ม ') + mins + ' นาที</span>';
+      } else {
+        tag = '<span style="background:#2563eb;color:#fff;font-size:10px;font-weight:700;padding:2px 8px;border-radius:99px;white-space:nowrap;">กำลังผลิต</span>';
+      }
+      var ackTxt = a
+        ? '👤 รับทราบ: ' + poEsc(a.name) + ' ' + poHM(a.at) + (it.done <= 0 ? ' · เตือนถัดไป ' + poHM((a.at || 0) + PO_REMIND_MS) : '')
+        : '⏳ ยังไม่มีผู้รับทราบ';
+      return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:9px 14px;border-bottom:1px solid rgba(255,255,255,.1);">' +
+        '<div style="min-width:150px;flex:1.2;">' +
+          '<div style="font-size:12px;font-weight:700;color:#e2e8f0;font-family:monospace;">' + poEsc(it.partNo) + '</div>' +
+          '<div style="font-size:10px;color:#93c5fd;">' + poEsc(it.customer) + '</div>' +
+        '</div>' +
+        '<div style="min-width:170px;flex:2;">' +
+          '<div style="font-size:12px;color:#fff;">' + poEsc(it.partName) + '</div>' +
+          '<div style="font-size:10px;color:#fde68a;margin-top:2px;">' + ackTxt + '</div>' +
+        '</div>' +
+        '<div style="min-width:150px;flex:1.3;">' +
+          '<div style="height:6px;background:rgba(255,255,255,.2);border-radius:99px;overflow:hidden;"><div style="height:100%;width:' + it.pct + '%;background:' + barColor + ';"></div></div>' +
+          '<div style="font-size:10px;color:#cbd5e1;margin-top:3px;"><b style="color:' + barColor + ';">' + it.pct + '%</b> · ' + it.done.toLocaleString() + '/' + it.qty.toLocaleString() + ' ' + (it.unit==='kg'?'กก.':'ชิ้น') + '</div>' +
+        '</div>' +
+        '<div>' + tag + '</div>' +
+      '</div>';
+    }).join('');
+    panel.style.display = 'block';
+  }
 }
+
+async function updatePOStatusBar(lineFilter) { return poTick(lineFilter); }
 </script>
 
 <script>

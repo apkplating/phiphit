@@ -380,6 +380,7 @@ var blPendingList = []; // รายการรอชุบที่คำน�
 var blStockLoaded = false;
 
 var currentRole = null;
+var poAcksByDate = {};  // { 'YYYY-MM-DD': { key: {name, at, count, firstName, firstAt, history, poId, partNo, line} } } — จาก V4/V5/V6 (โหนด po-acks-วันที่)
 var poOrders = [];   // [{id, date, planner, items:[{customer,partNo,partName,line,qty,unit}]}]
 var stagedItems = []; // รายการที่เพิ่มแล้ว รอบันทึก
 var editingId = null;
@@ -495,6 +496,7 @@ async function loadData() {
     try { await loadBLStockSource(); renderBLPendingList(); renderWipCorrectionsList(); } catch(e) { console.warn('bl stock:', e.message); }
   }
 
+  try { await loadPoAcks(); } catch(e) {}
   renderPOList();
   renderBacklogList();
   renderCapacityInfo();
@@ -512,6 +514,38 @@ async function manualRefresh() {
   await loadData();
   if (btn) { btn.disabled = false; btn.textContent = '🔄 รีเฟรชผลผลิต'; }
 }
+
+// ── ข้อมูลรับทราบจากหน้างาน (V4/V5/V6 บันทึกที่โหนด po-acks-YYYY-MM-DD) ──
+async function loadPoAcks() {
+  var dates = [];
+  var allChecked = (document.getElementById('filterDateAll')||{}).checked;
+  var dv = (document.getElementById('filterDateValue')||{}).value || '';
+  if (allChecked) {
+    poOrders.forEach(function(po){ if (po.date && dates.indexOf(po.date) < 0 && dates.length < 7) dates.push(po.date); });
+  } else {
+    dates.push(dv || isoDate(new Date()));
+  }
+  await Promise.all(dates.map(async function(dt) {
+    try {
+      var r = await fetch(FB_BASE + '/po-acks-' + dt + '.json', { cache: 'no-store' });
+      var d = r.ok ? await r.json() : null;
+      poAcksByDate[dt] = (d && typeof d === 'object') ? d : {};
+    } catch(e) { /* คงค่าเดิมไว้ */ }
+  }));
+}
+function findPoAck(po, it) {
+  var m = poAcksByDate[po.date] || {};
+  var pno = String(it.partNo||'').toUpperCase();
+  var best = null;
+  Object.keys(m).forEach(function(k) {
+    var a = m[k];
+    if (!a || a.poId !== po.id || String(a.partNo||'').toUpperCase() !== pno) return;
+    if (it.line !== 'ALL' && a.line !== it.line) return;
+    if (!best || (a.at||0) > (best.at||0)) best = a;
+  });
+  return best;
+}
+function poAckHM(ms) { var d = new Date(ms); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); }
 
 // ── Auto-refresh: ดึงยอดผลิตจริงใหม่ทุก 30 วิ เฉพาะตอนแท็บนี้เปิดใช้งานอยู่ ──
 // (ไม่ดึงใหม่ถ้ายังอยู่หน้า login)
@@ -1939,13 +1973,24 @@ function renderPOList() {
           (r.it.plannedHours ? ' · ⏱️ ' + r.it.plannedHours + ' ชม.' : '') +
           (r.it.jigReason ? '<br>หมายเหตุ: ' + esc(r.it.jigReason) : '') + '</div>'
       : '';
+    var ackInfo = '';
+    var ack = findPoAck(r.po, r.it);
+    if (ack) {
+      var hist = (Array.isArray(ack.history) ? ack.history : []).map(function(h){
+        return poAckHM(h.at) + ' ' + (h.name||'') + (h.type==='remind' ? ' (เตือนซ้ำ)' : h.type==='new' ? ' (ใบใหม่/แก้ไข)' : '');
+      }).join('\n');
+      ackInfo = '<div style="font-size:9px;color:#0f766e;margin-top:2px;" title="' + esc(hist) + '">👤 รับทราบ: ' + esc(ack.firstName || ack.name) + ' ' + poAckHM(ack.firstAt || ack.at) +
+        ((ack.count||1) > 1 ? ' · ล่าสุด ' + esc(ack.name) + ' ' + poAckHM(ack.at) + ' (เตือนซ้ำ ' + ((ack.count||1)-1) + ' ครั้ง)' : '') + '</div>';
+    } else if (r.status !== 'done' && r.po.date === isoDate(new Date())) {
+      ackInfo = '<div style="font-size:9px;color:var(--red);margin-top:2px;">⏳ ยังไม่มีผู้รับทราบ</div>';
+    }
     return '<tr>' +
       '<td style="white-space:nowrap;font-size:11px;">' + esc(r.po.timestamp || r.po.date) + '</td>' +
       '<td>' + esc(r.it.customer) + '</td>' +
       '<td style="font-family:\'IBM Plex Mono\',monospace;font-size:11px;">' + esc(r.it.partNo) +
         (r.it.bill ? '<div style="font-family:inherit;font-size:9px;color:var(--text-muted);">บิล: '+esc(r.it.bill)+'</div>' : '') +
       '</td>' +
-      '<td>' + esc(r.it.partName) + jigInfo + '</td>' +
+      '<td>' + esc(r.it.partName) + jigInfo + ackInfo + '</td>' +
       '<td><span class="badge '+lineBadge+'">' + esc(r.it.line) + '</span></td>' +
       '<td style="text-align:center;font-weight:700;">' + (r.it.qty||0).toLocaleString() + ' <span style="font-size:10px;color:var(--text-muted);">' + (r.it.unit==='kg'?'กก.':'ชิ้น') + '</span></td>' +
       '<td style="text-align:center;font-weight:700;color:' + barColor + ';">' + fmt(r.actual) + ' <span style="font-size:10px;color:var(--text-muted);">' + (r.it.unit==='kg'?'กก.':'ชิ้น') + '</span></td>' +
