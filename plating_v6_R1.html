@@ -9456,16 +9456,25 @@ function qaFinalStatus(r){ return r.after != null ? r.afterStatus : r.status; }
 
 function qaPendRefresh(){
   var box = document.getElementById('qaPendBox'); if (!box) return;
-  var lim = new Date(Date.now() - 7*86400000).toISOString().split('T')[0];
-  // ค่าที่ออกนอกช่วงจะหายเมื่อ (ก) บันทึก "หลังแก้" ที่ผ่านแล้ว หรือ (ข) วัดซ้ำรอบใหม่ของ Process+รายการเดียวกันแล้ว (รอบใหม่ผ่าน = หาย / ยังไม่ผ่าน = ขึ้นเฉพาะรอบใหม่)
+  // แสดงเฉพาะ "วันนี้" และใช้กติกาเดียวกับแถบผลวิเคราะห์ด้านบน: ค่าล่าสุดของแต่ละ Process ตัดสินด้วยช่วงมาตรฐานปัจจุบัน (ค่าหลังแก้ถ้ามี) — ผ่านแล้วข้อความหาย / ดูย้อนหลังได้จากกราฟ
+  var today = isoDate(new Date());
+  var _procs = []; try { _procs = qaLoadProcesses(); if (!_procs.length && window._qaRemoteProcs) _procs = window._qaRemoteProcs; _procs = _procs.filter(qaShowOnEntry); } catch(e) {}
   var _all = qaLoadRecords(), _latest = {};
-  _all.forEach(function(r){ var k = (r.pid || r.processName) + '|' + r.item; if (!_latest[k] || (r.ts||0) > (_latest[k].ts||0)) _latest[k] = r; });
-  var list = _all.filter(function(r){ return qaIsPending(r) && r.date >= lim && _latest[(r.pid || r.processName) + '|' + r.item] === r; })
-    .sort(function(a,b){ return b.ts - a.ts; });
+  try { if (window._qaRemoteRecs && window._qaRemoteRecs.length) _all = qaMergeRecs(_all, window._qaRemoteRecs, window._qaRemoteDel); } catch(e) {}
+  _all.forEach(function(r){ if (r.date !== today) return; var k = r.pid || r.processName; if (!_latest[k] || (r.ts||0) > (_latest[k].ts||0)) _latest[k] = r; });
+  var list = [];
+  Object.keys(_latest).forEach(function(k){
+    var r = _latest[k], p = null;
+    for (var q = 0; q < _procs.length; q++) { if (_procs[q].id === r.pid) { p = _procs[q]; break; } }
+    if (!p) return;   // Process ที่ไม่แสดงในแถบ (ไม่อยู่ในรายการหน้ากรอก) ไม่นำมาแจ้ง เพื่อให้ตรงกับแถบ
+    var v = (r.after != null && r.after !== '') ? Number(r.after) : Number(r.result);
+    var st = qaGetStatus(v, p);
+    if (st !== 'OK') list.push({ r: r, p: p, v: v, st: st });
+  });
+  list.sort(function(a,b){ return (b.r.ts||0) - (a.r.ts||0); });
   if (!list.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
-  var lines = list.slice(0,4).map(function(r){
-    var st = (r.after != null) ? 'หลังแก้ ' + Number(r.after).toFixed(2) + ' ' + r.afterStatus : Number(r.result).toFixed(2) + ' ' + r.status;
-    return r.date.slice(5) + ' · ' + r.item + ' · ' + st;
+  var lines = list.slice(0,4).map(function(x){
+    return x.r.date.slice(5) + ' · ' + x.r.item + (x.p.posNo ? ' Pos ' + x.p.posNo : '') + ' · ' + (x.r.after != null ? 'หลังแก้ ' : '') + x.v.toFixed(2) + ' ' + x.st;
   });
   if (list.length > 4) lines.push('+' + (list.length-4) + ' รายการ');
   box.innerHTML = '<div class="qp-t">⚠️ ค่าเคมีออกนอกช่วงควบคุม ยังไม่บันทึกการแก้ไข/วัดซ้ำ</div>'
