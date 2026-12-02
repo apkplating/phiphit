@@ -1967,7 +1967,7 @@ function chemStripRender() {
   var box = document.getElementById('chemStrip');
   if (!box) return;
   var procs = [], recs = [];
-  try { var _pl = qaLoadProcesses(); if (!_pl.length && window._qaRemoteProcs) _pl = window._qaRemoteProcs; procs = _pl.filter(qaShowOnEntry); recs = qaLoadRecords(); if (window._qaRemoteRecs && window._qaRemoteRecs.length) recs = qaMergeRecs(recs, window._qaRemoteRecs); } catch(e) {}
+  try { var _pl = qaLoadProcesses(); if (!_pl.length && window._qaRemoteProcs) _pl = window._qaRemoteProcs; procs = _pl.filter(qaShowOnEntry); recs = qaLoadRecords(); if (window._qaRemoteRecs && window._qaRemoteRecs.length) recs = qaMergeRecs(recs, window._qaRemoteRecs, window._qaRemoteDel); } catch(e) {}
   if (!procs.length) { box.innerHTML = ''; return; }
   var today = isoDate(new Date());
   var cells = '', miss = [], bad = [];
@@ -8849,6 +8849,19 @@ function qaLoadRecords() {
 }
 function qaSaveRecords(arr) { localStorage.setItem(QA_RECORDS_KEY, JSON.stringify(arr)); try { chemStripRender(); } catch(e){} }
 
+// ── รายการที่ลบแล้ว (tombstone) — กันรายการที่ลบกลับมาจากเครื่องอื่น/รอบซิงก์ ──
+// ลบรายการ = จดรหัสไว้ใน "ลบแล้ว" ส่งขึ้นเซิร์ฟเวอร์พร้อมข้อมูล ทุกเครื่องที่รวมข้อมูลจะตัดรายการนั้นทิ้ง ไม่ดึงกลับมา
+var QA_DEL_KEY = QA_RECORDS_KEY + '_deleted';
+function qaLoadDel() { try { var o = JSON.parse(localStorage.getItem(QA_DEL_KEY) || '{}'); return (o && typeof o === 'object') ? o : {}; } catch(e) { return {}; } }
+function qaSaveDel(o) { try { var lim = Date.now() - 90*86400000; Object.keys(o).forEach(function(k){ if ((o[k]||0) < lim) delete o[k]; }); localStorage.setItem(QA_DEL_KEY, JSON.stringify(o)); } catch(e) {} }
+function qaAddDel(id) { var o = qaLoadDel(); o[id] = Date.now(); qaSaveDel(o); }
+function qaAbsorbDel(remoteDel) {
+  var o = qaLoadDel(), ch = false;
+  if (remoteDel && typeof remoteDel === 'object') Object.keys(remoteDel).forEach(function(k){ if (!o[k] || remoteDel[k] > o[k]) { o[k] = remoteDel[k]; ch = true; } });
+  if (ch) qaSaveDel(o);
+  return o;
+}
+
 // ── Firebase sync สำหรับ QA records ──
 // ═══ DurablePut (.251): ส่งผลตรวจเครื่องจักร/ผลวิเคราะห์ขึ้น NAS แบบมีคิวส่งซ้ำ + รวมกับข้อมูลบนเซิร์ฟเวอร์ ═══
 var _DP_PAGE = (location.pathname.split('/').pop() || 'page');
@@ -8864,14 +8877,18 @@ var _dpBusy = {};
 var _dpJobs = {
   qa: async function(overwrite){
     var url = _dpBase() + '/plating-r1-qa.json', recs;
-    if (overwrite) { recs = qaLoadRecords(); }
+    if (overwrite) {
+      // เขียนทับด้วยข้อมูลเครื่องนี้ (เช่น หลังลบ) — แต่รวมรายการ "ลบแล้ว" ของเครื่องอื่นบนเซิร์ฟเวอร์ไว้ด้วย ไม่ให้หาย
+      try { var g0 = await _dpFetch(url); if (g0.ok) { var d0 = await g0.json(); if (d0 && d0.deleted) qaAbsorbDel(d0.deleted); } } catch(e) {}
+      recs = qaLoadRecords();
+    }
     else {
       var g = await _dpFetch(url); if (!g.ok) return false;
       var d = await g.json();
-      recs = qaMergeRecs(qaLoadRecords(), (d && Array.isArray(d.records)) ? d.records : []);
+      recs = qaMergeRecs(qaLoadRecords(), (d && Array.isArray(d.records)) ? d.records : [], d && d.deleted);
       try { localStorage.setItem(QA_RECORDS_KEY, JSON.stringify(recs)); chemStripRender(); } catch(e){}
     }
-    var p = await _dpFetch(url, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ records: recs, savedAt: new Date().toISOString() }) });
+    var p = await _dpFetch(url, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ records: recs, deleted: qaLoadDel(), savedAt: new Date().toISOString() }) });
     return p.ok;
   },
   qap: async function(){
@@ -8934,13 +8951,22 @@ async function qaFbLoadRecords() {
     var data = await res.json();
     window._qaSyncOkAt = Date.now();
     if (data && Array.isArray(data.records)) window._qaRemoteRecs = data.records;
+    window._qaRemoteDel = (data && data.deleted) ? data.deleted : {};
     if (data && Array.isArray(data.records) && data.records.length > 0) {
-      var merged = qaMergeRecs(qaLoadRecords(), data.records);
+      var merged = qaMergeRecs(qaLoadRecords(), data.records, data.deleted);
       localStorage.setItem(QA_RECORDS_KEY, JSON.stringify(merged));
       qaPopulateDateFilter();
       qaRenderHistory();
       qaRenderChart();
       qaPendRefresh();
+    } else if (data && data.deleted && Object.keys(data.deleted).length) {
+      // เซิร์ฟเวอร์ไม่มีรายการเหลือ (ลบหมดแล้ว) — ตัดรายการที่ถูกลบออกจากเครื่องนี้ด้วย
+      var dl = qaAbsorbDel(data.deleted);
+      var keep = qaLoadRecords().filter(function(r){ return !dl[r.id]; });
+      if (keep.length !== qaLoadRecords().length) {
+        localStorage.setItem(QA_RECORDS_KEY, JSON.stringify(keep));
+        qaPopulateDateFilter(); qaRenderHistory(); qaRenderChart(); qaPendRefresh();
+      }
     }
   } catch(e) { window._qaSyncFail = Date.now(); console.warn('qaFbLoadRecords:', e.message); }
 }
@@ -9247,6 +9273,7 @@ function qaToast(msg, ok) {
 
 function qaDeleteRecord(id) {
   if (!confirm('ลบรายการนี้?')) return;
+  qaAddDel(id);   // จดว่าลบแล้ว กันกลับมาจากเครื่องอื่น/รอบซิงก์
   qaSaveRecords(qaLoadRecords().filter(function(r){return r.id!==id;}));
   qaFbSaveRecords(true); // sync ขึ้น Firebase
   qaRenderHistory();
@@ -9412,12 +9439,14 @@ function qaRenderChart() {
 // ── Export CSV ──
 
 // ═══════ ค่าหลังแก้ไข (วัดซ้ำ) — เก็บในแถวเดิม ═══════
-function qaMergeRecs(local, remote){
+function qaMergeRecs(local, remote, remoteDel){
+  var del = qaAbsorbDel(remoteDel);
   var map = {}; local.forEach(function(r){ map[r.id] = r; });
   (remote||[]).forEach(function(r){
     var l = map[r.id];
     if (!l || (r.updatedAt||0) > (l.updatedAt||0)) map[r.id] = r;
   });
+  Object.keys(del).forEach(function(k){ delete map[k]; });   // รายการที่ถูกลบแล้ว ไม่ให้กลับมา
   var out = Object.keys(map).map(function(k){ return map[k]; });
   out.sort(function(a,b){ return b.ts - a.ts; });
   return out;
@@ -9428,7 +9457,10 @@ function qaFinalStatus(r){ return r.after != null ? r.afterStatus : r.status; }
 function qaPendRefresh(){
   var box = document.getElementById('qaPendBox'); if (!box) return;
   var lim = new Date(Date.now() - 7*86400000).toISOString().split('T')[0];
-  var list = qaLoadRecords().filter(function(r){ return qaIsPending(r) && r.date >= lim; })
+  // ค่าที่ออกนอกช่วงจะหายเมื่อ (ก) บันทึก "หลังแก้" ที่ผ่านแล้ว หรือ (ข) วัดซ้ำรอบใหม่ของ Process+รายการเดียวกันแล้ว (รอบใหม่ผ่าน = หาย / ยังไม่ผ่าน = ขึ้นเฉพาะรอบใหม่)
+  var _all = qaLoadRecords(), _latest = {};
+  _all.forEach(function(r){ var k = (r.pid || r.processName) + '|' + r.item; if (!_latest[k] || (r.ts||0) > (_latest[k].ts||0)) _latest[k] = r; });
+  var list = _all.filter(function(r){ return qaIsPending(r) && r.date >= lim && _latest[(r.pid || r.processName) + '|' + r.item] === r; })
     .sort(function(a,b){ return b.ts - a.ts; });
   if (!list.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
   var lines = list.slice(0,4).map(function(r){
