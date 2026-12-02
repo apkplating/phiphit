@@ -11226,8 +11226,7 @@ async function showPOPopup(lineFilter, opts) {
   var tt = titles[mode] || titles.login;
   var headBg = mode === 'remind' ? 'linear-gradient(135deg,#92400e,#b45309)' : 'linear-gradient(135deg,#0f2044,#16305e)';
   var savedName = '';
-  try { savedName = localStorage.getItem('po_ack_name') || ''; } catch (e) {}
-  if (typeof currentUserName !== 'undefined' && currentUserName) savedName = currentUserName;
+  savedName = '';   // ไม่เติมชื่ออัตโนมัติ — ให้ผู้กดรับทราบพิมพ์ชื่อตัวเองทุกครั้ง (บัญชีของเครื่อง/สาย เช่น Rack, Admin ไม่ใช่ชื่อคน)
 
   var overlay = document.createElement('div');
   overlay.id = 'poPopupOverlay';
@@ -11253,7 +11252,7 @@ async function showPOPopup(lineFilter, opts) {
       '<div style="padding:12px 16px;border-top:1px solid #e2e8f0;display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;justify-content:flex-end;">' +
         '<div style="flex:1;min-width:200px;">' +
           '<div style="font-size:11px;color:#475569;font-weight:700;margin-bottom:3px;">ชื่อผู้รับทราบ <span style="color:#94a3b8;font-weight:400;">/ အသိအမှတ်ပြုသူအမည်</span></div>' +
-          '<input id="poAckName" type="text" autocomplete="off" value="' + poEsc(savedName) + '" placeholder="พิมพ์ชื่อผู้รับทราบ" ' +
+          '<input id="poAckName" type="text" autocomplete="off" value="' + poEsc(savedName) + '" placeholder="พิมพ์ชื่อคนที่กดรับทราบ" ' +
             'style="width:100%;padding:9px 11px;border:1.5px solid #cbd5e1;border-radius:9px;font-family:inherit;font-size:14px;box-sizing:border-box;" ' +
             'onkeydown="if(event.key===\'Enter\')poAckSubmit()">' +
           '<div id="poAckErr" style="display:none;color:#dc2626;font-size:11px;margin-top:3px;">กรุณาใส่ชื่อผู้รับทราบก่อน</div>' +
@@ -11283,9 +11282,11 @@ async function poAckSubmit() {
   var err = document.getElementById('poAckErr');
   var btn = document.getElementById('poAckBtn');
   var name = inp ? (inp.value || '').trim() : '';
-  if (!name) { if (err) err.style.display = 'block'; if (inp) inp.focus(); return; }
+  var _un = (typeof currentUserName !== 'undefined' && currentUserName) ? String(currentUserName).trim().toLowerCase() : '';
+  var _lo = name.toLowerCase();
+  var _bad = !name || name.length < 2 || _lo === _un || /^(rack|r1|r-?1|b1|b2|barrel|admin|operator|user|test|1+|-+)$/.test(_lo);
+  if (_bad) { if (err) { err.textContent = name ? 'ชื่อนี้เป็นชื่อบัญชี/สาย กรุณาพิมพ์ชื่อคนที่กดรับทราบ' : 'กรุณาใส่ชื่อผู้รับทราบก่อน'; err.style.display = 'block'; } if (inp) inp.focus(); return; }
   if (btn) { btn.disabled = true; btn.style.opacity = '.6'; }
-  try { localStorage.setItem('po_ack_name', name); } catch (e) {}
   var type = _poPopupMode === 'remind' ? 'remind' : (_poPopupMode === 'new' ? 'new' : 'login');
   var ok = await poSaveAcks(PO_LINE_FILTER, _poPopupItems, name, type);
   closePOPopup();
