@@ -382,6 +382,7 @@ function onJobPick(){
   var j = jobItems.find(function(x){ return x.id === $('tmpJobSel').value; });
   $('tmpUnitLbl').textContent = j ? '(' + (isKgJob(j) ? 'กก.' : 'ชิ้น') + ')' : '';
   if (j) $('tmpCustLot').value = j.custLot || '';
+  $('tmpCustLot').placeholder = (j && !j.custLot) ? 'JM ไม่มี Cust. Lot — ถ้าต้องการ ให้เพิ่มที่ JM (แก้ไขบิลรับเข้า)' : 'ดึงจาก JM อัตโนมัติ (ถ้าผิด/ว่าง ให้แก้ที่ JM บิลรับเข้า)';
 }
 function nextNo(date){
   var ym = String(date||bkkToday()).slice(0,7).replace('-','');
@@ -443,7 +444,7 @@ function addLine(){
       var r = Math.max(0, jobRemain(jj) - used); if (r <= 0.0001) return;
       var take = Math.min(r, left); left = +(left - take).toFixed(3);
       draft.push({ jobId: i, bill: jj.bill || '', partName: jj.partName || '', customer: jj.customer || '', qty: take, unit: jj.unit || 'pcs',
-        proLot: $('tmpProLot').value.trim(), custLot: jj.custLot || $('tmpCustLot').value.trim() });
+        proLot: $('tmpProLot').value.trim(), custLot: jj.custLot || '' });
     });
     window._grp = null;
     $('tmpQty').value = ''; $('tmpSearch').value = ''; $('tmpProLot').value = ''; $('tmpCustLot').value = '';
@@ -467,7 +468,7 @@ function addLine(){
   if (qty + used > rem + 0.0001) { showToast('⚠️ เกินคงเหลือของบิลนี้ (เหลือ ' + (rem - used) + (isKgJob(j) ? ' กก.' : ' ชิ้น') + ')', 'err'); return; }
   if (draft.length && (draft[0].customer||'') !== (j.customer||'')) { showToast('⚠️ 1 บิลต้องเป็นลูกค้าเดียวกัน (' + (draft[0].customer||'-') + ') — ออกอีกบิลสำหรับลูกค้าอื่น', 'err'); return; }
   draft.push({ jobId: id, bill: j.bill || '', partName: j.partName || '', customer: j.customer || '', qty: qty, unit: j.unit || 'pcs',
-    proLot: $('tmpProLot').value.trim(), custLot: $('tmpCustLot').value.trim(), fifoOverride: fifoNote ? fifoNote.trim() : '' });
+    proLot: $('tmpProLot').value.trim(), custLot: j.custLot || '', fifoOverride: fifoNote ? fifoNote.trim() : '' });
   $('tmpQty').value = ''; $('tmpSearch').value = ''; $('tmpProLot').value = ''; $('tmpCustLot').value = '';
   $('tmpJobSel').innerHTML=''; $('tmpJobSel').style.display='none'; $('tmpJobList').style.display='none'; $('tmpJobList').innerHTML=''; $('tmpUnitLbl').textContent='';
   renderDraft();
@@ -505,7 +506,7 @@ function saveNote(){
     var _lk = tdCustBlock(draft[0].customer || ''); if (_lk) throw { user: _lk };
     var id = 'T' + Date.now().toString(36) + Math.random().toString(36).slice(2,5);
     var note = { id: id, no: no, date: date, customer: draft[0].customer || '',
-      lines: draft.map(function(l){ return { jobId:l.jobId, bill:l.bill, partName:l.partName, customer:l.customer, qty:l.qty, unit:l.unit, proLot:l.proLot||'', custLot:l.custLot||'', fifoOverride:l.fifoOverride||'' }; }),
+      lines: draft.map(function(l){ return { jobId:l.jobId, bill:l.bill, partName:l.partName, customer:l.customer, qty:l.qty, unit:l.unit, proLot:l.proLot||'', custLot:(function(){ var jx = jobItems.find(function(x){ return x.id === l.jobId; }); return jx ? (jx.custLot||'') : (l.custLot||''); })(), fifoOverride:l.fifoOverride||'' }; }),
       note: memo, by: myName(), issuer: myName(), createdAt: new Date().toISOString(), status: 'open' };
     return fetch(TMP_URL + '/' + id + '.json', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(note) })
       .then(function(r){ if (!r.ok) throw { user: '⚠️ บันทึกไม่สำเร็จ (HTTP ' + r.status + ') — ตรวจ Tailscale แล้วลองใหม่' }; notes.push(note); return note; });
@@ -614,13 +615,13 @@ function editNote(id){
       (cv ? '<td>'+esc(l.partName||'')+'</td><td>'+esc(l.bill||'-')+'</td>'
           : '<td style="width:20%"><input type="text" id="edN'+i+'" list="edPmList" autocomplete="off" value="'+esc(l.partName||'')+'" oninput="edPnInput('+i+')" onchange="edPnChange('+i+')"></td><td style="width:22%"><select id="edB'+i+'" onchange="edBillChange('+i+')" style="width:100%;font-size:12px;"></select></td>')+
       '<td style="width:14%"><input type="text" id="edP'+i+'" value="'+esc(l.proLot||'')+'"></td>'+
-      '<td style="width:15%"><input type="text" id="edC'+i+'" value="'+esc(l.custLot||'')+'"></td>'+
+      '<td style="width:15%"><input type="text" id="edC'+i+'" value="'+esc((function(){ if (cv) return l.custLot||''; var jx = jobItems.find(function(x){ return x.id === l.jobId; }); return jx ? (jx.custLot||'') : (l.custLot||''); })())+'" readonly style="background:#f1f5f9;" placeholder="(JM ไม่มี)" title="ดึงจาก JM อัตโนมัติ — ถ้าผิด/ว่าง ให้แก้ที่ JM บิลรับเข้า"></td>'+
       '<td style="width:15%"><input type="number" id="edQ'+i+'" value="'+esc(l.qty)+'" min="0" step="'+(kg?'0.001':'1')+'" '+(cv?'disabled title="ออก INV แล้ว — แก้จำนวนไม่ได้"':'')+'> <span class="hint" style="display:inline;">'+(kg?'กก.':'ชิ้น')+'</span></td>'+
       '<td>'+(cv?'<span class="pill done">'+esc(l.convertedTo)+'</span>'+((convOverage(l.convertedTo, l.jobId) >= Number(l.qty||0) - 0.0001) ? '<br><label style="white-space:nowrap;font-size:11px;color:#b45309;" title="ใน INV '+esc(l.convertedTo)+' มียอดน้อยกว่าที่ใบนี้แสดง — ลบส่วนเกินได้ (สต็อกไม่เปลี่ยน)"><input type="checkbox" id="edD'+i+'"> ลบส่วนเกิน</label>' : ''):'<label style="white-space:nowrap;font-size:12px;"><input type="checkbox" id="edD'+i+'"> ลบ</label>')+'</td></tr>';
   }).join('');
   var m = document.createElement('div'); m.className = 'edmask'; m.id = 'edMask';
   m.innerHTML = '<div class="edbox"><div style="font-size:17px;font-weight:700;margin-bottom:4px;">✏️ แก้ไขใบ '+esc(n.no)+' <span class="hint" style="display:inline;">('+esc(n.customer||'')+')</span></div>'+
-    '<div class="hint" style="margin-bottom:10px;">แก้จำนวนแล้วสต็อกใน Job Master ปรับตามอัตโนมัติ · รายการที่ออก INV แล้วแก้จำนวนหรือลบไม่ได้ · P/No ค้นหาจาก Part Master (พิมพ์แล้วเลือกจากรายการ — ต้องมีใน PM) · บิลรับเข้าเลือกจากบิลใน Job Master ของ P/No นั้น (หรือเลือก "บิลอื่นของลูกค้า" แล้ว P/No เปลี่ยนตาม) ระบบย้ายสต็อกให้อัตโนมัติ · รายการที่ออก INV แล้ว แก้ P/No · บิล · จำนวน ไม่ได้ · Pro Lot No./Cust. Lot No. แก้เฉพาะในใบนี้ ไม่แก้ INV ที่ออกไปแล้ว</div>'+
+    '<div class="hint" style="margin-bottom:10px;">Cust. Lot No. ดึงจาก JM อัตโนมัติ (ถ้าผิด/ว่าง ให้แก้ที่ JM บิลรับเข้า) · แก้จำนวนแล้วสต็อกใน Job Master ปรับตามอัตโนมัติ · รายการที่ออก INV แล้วแก้จำนวนหรือลบไม่ได้ · P/No ค้นหาจาก Part Master (พิมพ์แล้วเลือกจากรายการ — ต้องมีใน PM) · บิลรับเข้าเลือกจากบิลใน Job Master ของ P/No นั้น (หรือเลือก "บิลอื่นของลูกค้า" แล้ว P/No เปลี่ยนตาม) ระบบย้ายสต็อกให้อัตโนมัติ · รายการที่ออก INV แล้ว แก้ P/No · บิล · จำนวน ไม่ได้ · Pro Lot No./Cust. Lot No. แก้เฉพาะในใบนี้ ไม่แก้ INV ที่ออกไปแล้ว</div>'+
     '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;"><div style="flex:1;min-width:150px;"><div class="hint">วันที่ส่ง (ต้องอยู่เดือนเดียวกับเลขที่บิล)</div><input type="date" id="edDate" value="'+esc(String(n.date||'').slice(0,10))+'" min="'+ym+'-01" max="'+ym+'-31"></div>'+
     '<div style="flex:2;min-width:220px;"><div class="hint">หมายเหตุ</div><input type="text" id="edMemo" value="'+esc(n.note||'')+'"></div></div>'+
     '<datalist id="edPmList"></datalist>'+
@@ -648,6 +649,13 @@ function edFillBill(i, prefer){
   if (others.length) h += '<optgroup label="บิลอื่นของลูกค้านี้ (เลือกแล้ว P/No เปลี่ยนตาม)">' + others.map(function(j){ return '<option value="'+esc(j.id)+'">'+esc(j.bill||'-')+' · '+esc(j.partName||'')+' · เหลือ '+edRemainTxt(j)+'</option>'; }).join('') + '</optgroup>';
   sel.innerHTML = h;
   if (cur && own.indexOf(cur) >= 0) sel.value = cur.id; else if (own.length) sel.value = own[0].id; else sel.value = '';
+  edSyncLot(i);
+}
+// Cust. Lot ในหน้าแก้ไข = ค่าของบิลรับเข้าที่เลือกใน JM เสมอ (อ่านอย่างเดียว)
+function edSyncLot(i){
+  var sel = $('edB'+i), c = $('edC'+i); if (!sel || !c) return;
+  var j = jobItems.find(function(x){ return x.id === sel.value; });
+  c.value = j ? (j.custLot || '') : '';
 }
 function edPnInput(i){
   var inp = $('edN'+i), dl = $('edPmList'); if (!inp || !dl) return;
@@ -664,6 +672,7 @@ function edBillChange(i){
   var sel = $('edB'+i), inp = $('edN'+i); if (!sel || !inp) return;
   var j = jobItems.find(function(x){ return x.id === sel.value; });
   if (j && normQ(j.partName) !== normQ(inp.value)) { inp.value = j.partName || ''; edFillBill(i, j.id); }
+  edSyncLot(i);
 }
 function editNoteClose(){ var m = $('edMask'); if (m) m.remove(); _ed = null; }
 function editNoteSave(){
@@ -699,7 +708,7 @@ function editNoteSave(){
         if (sj !== l.jobId) { l._nj = sj; l._oc = String(snap.lines[i].custLot||''); }
       }
     }
-    l.proLot = $('edP'+i).value.trim(); l.custLot = $('edC'+i).value.trim();
+    l.proLot = $('edP'+i).value.trim(); if (!l.convertedTo) l.custLot = $('edC'+i).value.trim();
     newLines.push(l);
   }
   if (!newLines.length) { err('ลบทุกรายการไม่ได้ — ถ้าไม่ส่งของแล้วให้ใช้ปุ่ม "ยกเลิก"'); return; }
@@ -736,6 +745,8 @@ function editNoteSave(){
       if (String(l.custLot||'') === oc && cand.custLot) l.custLot = cand.custLot;
       relinkNote[k] = 'ย้ายสต็อกไปบิลใหม่';
     });
+    // Cust. Lot = ค่าล่าสุดของบิลรับเข้าใน JM เสมอ (รายการที่ออก INV แล้วคงเดิม) — ถ้า JM ว่างก็ว่าง
+    newLines.forEach(function(l){ if (l.convertedTo) return; var jx = jobItems.find(function(x){ return x.id === l.jobId; }); if (jx) l.custLot = jx.custLot || ''; });
     // ตรวจคงเหลือ: จำนวนที่เพิ่มขึ้นสุทธิต่อบิล ต้องไม่เกินคงเหลือ (คงเหลือล่าสุดหักจำนวนเดิมของใบนี้ไปแล้ว)
     var bad = Object.keys(delta).filter(function(jid){
       if (delta[jid] <= 0.0001) return false;
