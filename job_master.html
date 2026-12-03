@@ -360,6 +360,9 @@ if ('caches' in window) {
         <input type="number" id="inQtyKg" placeholder="0.00" min="0" step="0.01" inputmode="decimal" onkeydown="if(event.key==='Enter'){event.preventDefault();addInLine();}">
       </div>
     </div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;background:#f0fdfa;border:1.5px solid #5eead4;border-radius:10px;padding:10px 12px;margin:0 0 12px;">
+      <input type="checkbox" id="inQtyMatch" onchange="inspRefresh()" style="width:20px;height:20px;"> ✅ จำนวนรับตรงตามบิล <span style="font-size:10px;color:var(--text-muted);font-weight:400;">(ติ๊กเมื่อจำนวนที่รับตรงกับบิล · ไม่ติ๊ก = NG)</span>
+    </label>
     <div class="field">
       <label>Cust. Lot No. <span style="font-size:10px;color:var(--text-muted);">— Lot ของลูกค้า (ไม่บังคับ เว้นว่างได้ · จะติดไปที่ INV และ Tag Card อัตโนมัติ)</span></label>
       <input type="text" id="inCustLot" placeholder="เช่น A2610-0457 (ถ้าไม่มีเว้นว่าง)" autocomplete="off">
@@ -374,11 +377,7 @@ if ('caches' in window) {
         <div style="font-size:10px;color:var(--text-muted);margin:2px 0 6px;">1 บรรทัด = 1 หัวข้อ (ไม่รวม "จำนวน&บิล" ซึ่งมีเสมอ)</div>
         <button type="button" class="btn btn-outline" style="width:auto;padding:6px 14px;" onclick="inspSaveItems()">💾 บันทึกหัวข้อ</button>
       </div>
-      <div class="field" style="margin-bottom:8px;">
-        <label id="inBillQtyLabel">จำนวนตามบิล (ชิ้น) <span style="color:var(--red);">*</span></label>
-        <input type="number" id="inBillQty" placeholder="0" min="0" step="any" inputmode="decimal" oninput="inspRefresh()">
-        <div id="inspQtyRes" style="font-size:12px;font-weight:700;margin-top:4px;"></div>
-      </div>
+      <div id="inspQtyRes" style="font-size:14px;font-weight:700;color:#0f766e;margin-bottom:8px;"></div>
       <div id="inspPlan" style="background:#fff;border:1px solid #99f6e4;border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:8px;color:#475569;">กรอกชิ้นงานและจำนวนรับเข้า เพื่อคำนวณแผนสุ่มตรวจ</div>
       <div id="inspItems" style="margin-bottom:8px;"></div>
       <div class="grid2" style="margin-bottom:8px;">
@@ -3655,24 +3654,14 @@ function _inspBillCmp(unit, qty, qtyKg, bill) {
 function _inspVals() {
   var g = function(id){ var e = document.getElementById(id); return e ? e.value : ''; };
   return { part: g('inPartName').trim(), cust: g('inCustomer').trim(), unit: g('inUnit') || 'pcs',
-    qty: parseInt(g('inQty')) || 0, kg: parseFloat(g('inQtyKg')) || 0, bill: parseFloat(g('inBillQty')) || 0,
+    qty: parseInt(g('inQty')) || 0, kg: parseFloat(g('inQtyKg')) || 0,
+    match: !!(document.getElementById('inQtyMatch') || {}).checked,
     defect: g('inDefect'), items: JSON.stringify(inspState) };
 }
 
 function inspRefresh() {
   var v = _inspVals();
-  var lab = document.getElementById('inBillQtyLabel');
-  if (lab) lab.innerHTML = 'จำนวนตามบิล ('+(v.unit==='kg'?'กก.':'ชิ้น')+') <span style="color:var(--red);">*</span>';
-  var qr = document.getElementById('inspQtyRes');
-  var cmp = _inspBillCmp(v.unit, v.qty, v.kg, v.bill);
-  if (qr) {
-    if (cmp === null) { qr.innerHTML = '<span style="color:#64748b;">จำนวน&บิล: กรอกจำนวนตามบิลเพื่อตรวจ</span>'; }
-    else if (cmp) { qr.innerHTML = '<span style="color:#15803d;">จำนวน&บิล: OK — จำนวนรับเข้าตรงตามบิล</span>'; }
-    else {
-      var rcv = v.unit==='kg' ? v.kg : v.qty, diff = rcv - v.bill;
-      qr.innerHTML = '<span style="color:#dc2626;">จำนวน&บิล: NG — รับ '+rcv.toLocaleString()+' / บิล '+v.bill.toLocaleString()+' (ต่าง '+(diff>0?'+':'')+(v.unit==='kg'?diff.toFixed(2):diff)+')</span>';
-    }
-  }
+  var cmp = v.match;
   var pl = document.getElementById('inspPlan');
   var info = inspLotInfo(v.part, v.unit, v.qty, v.kg);
   var plan = null, cls = null;
@@ -3685,13 +3674,14 @@ function inspRefresh() {
       pl.innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;">' +
         '<span>Lot = <b>'+info.pcs.toLocaleString()+'</b> ชิ้น <span style="font-size:10px;color:#94a3b8;">('+esc(info.src)+')</span></span>' +
         '<span>Class <b>'+cls.name+'</b> <span style="font-size:10px;color:#94a3b8;">(อัตโนมัติ · ประวัติ '+cls.hist+' Lot)</span></span>' +
-        '<span style="font-size:18px;color:#0f766e;">สุ่มตรวจ <b>'+plan.n+'</b> ชิ้น</span>' +
         '<span>Ac <b>'+plan.ac+'</b> / Re <b>'+plan.re+'</b></span></div>' +
         (plan.small ? '<div style="font-size:11px;color:#b45309;margin-top:3px;">Lot เล็กกว่าขนาดตัวอย่างของแผน'+(plan.planN?' ('+plan.planN+')':'')+' → ตรวจ '+plan.n+' ชิ้น/Lot</div>' : '') +
         '<div style="font-size:10px;color:#94a3b8;margin-top:2px;">ตารางมาตรฐาน: ขนาดตัวอย่าง '+(plan.tblN||'-')+' ตาม Lot Size/Class → แผน AQL '+INSP_AQL+'</div>';
     }
   }
   inspRenderItems();
+  var qr = document.getElementById('inspQtyRes');
+  if (qr) qr.innerHTML = plan ? 'จำนวนสุ่มตรวจ AQL 0.65% (APK-SD-QA-001): <span style="font-size:20px;">'+plan.n+'</span> ชิ้น' : 'จำนวนสุ่มตรวจ AQL 0.65% (APK-SD-QA-001): <span style="color:#94a3b8;font-weight:400;">— (กรอกชิ้นงานและจำนวนรับเข้า)</span>';
   var vd = document.getElementById('inspVerdict'), pr = document.getElementById('inProblemReq');
   var df = v.defect === '' ? null : parseInt(v.defect);
   var needProblem = false;
@@ -3700,7 +3690,7 @@ function inspRefresh() {
     else if (df === null || isNaN(df)) vd.innerHTML = '<span style="color:#64748b;">กรอกจำนวนที่พบเสียเพื่อดูผลตัดสิน (0 ถ้าไม่พบ)</span>';
     else {
       var rej = df >= plan.re;
-      needProblem = rej || cmp === false;
+      needProblem = rej || !cmp;
       vd.innerHTML = rej ? '<span style="color:#dc2626;">ผลตัดสิน: ❌ ปฏิเสธ (พบเสีย '+df+' ≥ Re '+plan.re+')</span>'
                          : '<span style="color:#15803d;">ผลตัดสิน: ✅ ยอมรับ (พบเสีย '+df+' ≤ Ac '+plan.ac+')</span>';
       if (rej) vd.innerHTML += ' <span style="font-size:11px;color:#b45309;font-weight:600;">· ควรแจ้งลูกค้า</span>';
@@ -3733,8 +3723,9 @@ function inspAllOk() { inspItems.forEach(function(n, i){ inspState[i] = 'ok'; })
 
 function inspResetFields() {
   inspState = {};
-  ['inBillQty','inDefect','inProblem'].forEach(function(id){ var e = document.getElementById(id); if (e) e.value = ''; });
+  ['inDefect','inProblem'].forEach(function(id){ var e = document.getElementById(id); if (e) e.value = ''; });
   var n = document.getElementById('inNotified'); if (n) n.checked = false;
+  var qm = document.getElementById('inQtyMatch'); if (qm) qm.checked = false;
   var h = document.getElementById('inspItems'); if (h) h.dataset.sig = '';
   inspRefresh();
 }
@@ -3742,8 +3733,6 @@ function inspResetFields() {
 // ── ตรวจสอบและสร้างข้อมูลตรวจของ 1 รายการ (เรียกจาก addInLine) ──
 function inspCollect(partName, customer, unit, qty, qtyKg) {
   var r = inspRefresh(), g = function(id){ var e = document.getElementById(id); return e ? e.value.trim() : ''; };
-  var bill = parseFloat(g('inBillQty')) || 0;
-  if (!(bill > 0)) return { err: 'กรุณากรอกจำนวนตามบิล (ตรวจจำนวน&บิล)' };
   if (r.info.noWeight) return { err: 'ชิ้นงานนี้ไม่มีน้ำหนัก/ชิ้นใน Part Master — กรอก "จำนวนรับเข้า (ชิ้น)" เพื่อคำนวณจำนวนสุ่ม' };
   if (!r.plan) return { err: 'ยังคำนวณจำนวนสุ่มไม่ได้ — กรอกจำนวนรับเข้า' };
   for (var i = 0; i < inspItems.length; i++) { if (!inspState[i]) return { err: 'กรุณาติ๊ก OK/NG หัวข้อ "'+inspItems[i]+'"' }; }
@@ -3755,13 +3744,14 @@ function inspCollect(partName, customer, unit, qty, qtyKg) {
   if (!inspector) return { err: 'กรุณากรอกชื่อผู้ตรวจ' };
   var verdict = r.df >= r.plan.re ? 'reject' : 'accept';
   var problem = g('inProblem');
-  if ((verdict === 'reject' || r.cmp === false) && !problem) return { err: 'ผลไม่ผ่าน/จำนวนไม่ตรงบิล — กรุณากรอกปัญหาที่พบ' };
+  if (!r.cmp && !problem) return { err: 'ไม่ได้ติ๊ก "จำนวนรับตรงตามบิล" — ถ้าตรงให้ติ๊ก ถ้าไม่ตรงกรอกปัญหาที่พบ' };
+  if (verdict === 'reject' && !problem) return { err: 'ผลปฏิเสธ — กรุณากรอกปัญหาที่พบ' };
   var now = new Date().toISOString(), who = (typeof currentUserName === 'string' && currentUserName) || inspector;
   var notified = document.getElementById('inNotified') && document.getElementById('inNotified').checked ? { at: now, by: who } : null;
   return { insp: {
     v: 1, std: INSP_STD, aql: INSP_AQL, cls: r.cls.name, lotPcs: r.info.pcs, lotKg: r.info.kg || 0,
     tblN: r.plan.tblN, n: r.plan.n, ac: r.plan.ac, re: r.plan.re, small: !!r.plan.small,
-    billQty: bill, billUnit: unit === 'kg' ? 'kg' : 'pcs', qtyOk: r.cmp === true,
+    qtyOk: r.cmp === true,
     defects: r.df, items: inspItems.map(function(n, i){ return { n: n, v: inspState[i] }; }),
     verdict: verdict, inspector: inspector, problem: problem, notified: notified, at: now, by: who } };
 }
@@ -3841,20 +3831,22 @@ function _inspRcvTxt(x) {
   return i.lotPcs.toLocaleString() + ' ชิ้น' + (kg > 0 ? ' ('+Number(kg).toFixed(1)+' กก.)' : '');
 }
 function _inspBillTxt(x) {
-  var i = x.ins, u = i.billUnit === 'kg' ? ' กก.' : '', rcv = i.billUnit === 'kg' ? (x.rec.qtyKg||0) : (x.rec.qty||i.lotPcs);
+  var i = x.ins;
+  if (i.billQty == null) return i.qtyOk ? 'ตรงตามบิล' : 'ไม่ตรงบิล';
+  var u = i.billUnit === 'kg' ? ' กก.' : '', rcv = i.billUnit === 'kg' ? (x.rec.qtyKg||0) : (x.rec.qty||i.lotPcs);
   return (i.qtyOk ? '' : 'รับ '+Number(rcv).toLocaleString()+' / ')+'บิล '+Number(i.billQty).toLocaleString()+u;
 }
 function renderInspReport() {
   var host = document.getElementById('inspTable'), sm = document.getElementById('inspSummary');
   if (!host) return;
-  var rows = inspRows(), names = inspItemNames(rows);
+  var rows = inspRows(), names = inspItems.slice();
+  inspItemNames(rows).forEach(function(n){ if (names.indexOf(n) < 0) names.push(n); });
   var rej = rows.filter(function(x){ return x.ins.verdict === 'reject'; }).length, mis = rows.filter(function(x){ return !x.ins.qtyOk; }).length;
   if (sm) sm.innerHTML =
     '<div class="sum-chip"><div class="sum-chip-val">'+rows.length+'</div><div style="font-size:10px;">Lot ที่ตรวจ</div></div>' +
     '<div class="sum-chip"><div class="sum-chip-val" style="color:#15803d;">'+(rows.length-rej)+'</div><div style="font-size:10px;">ยอมรับ</div></div>' +
     '<div class="sum-chip"><div class="sum-chip-val" style="color:#dc2626;">'+rej+'</div><div style="font-size:10px;">ปฏิเสธ'+(rows.length?' ('+(rej*100/rows.length).toFixed(1)+'%)':'')+'</div></div>' +
     '<div class="sum-chip"><div class="sum-chip-val" style="color:#b45309;">'+mis+'</div><div style="font-size:10px;">จำนวนไม่ตรงบิล</div></div>';
-  if (!rows.length) { host.innerHTML = '<div style="text-align:center;color:var(--text-muted);padding:18px;font-size:12px;">ยังไม่มีบันทึกตรวจรับในช่วงที่เลือก</div>'; return; }
   var th = 'style="background:#1e3a5f;color:#fff;padding:6px 5px;border:1px solid #cbd5e1;font-size:10px;white-space:nowrap;"';
   var thq = 'style="background:#0f766e;color:#fff;padding:6px 5px;border:1px solid #cbd5e1;font-size:10px;white-space:nowrap;"';
   var td = 'style="padding:5px;border:1px solid #e2e8f0;text-align:center;font-size:11px;white-space:nowrap;"';
@@ -3864,6 +3856,7 @@ function renderInspReport() {
     ['Class','สุ่มตรวจ<br>(ชิ้น)','Ac / Re','พบเสีย<br>(ชิ้น)'].map(function(t){ return '<th '+thq+'>'+t+'</th>'; }).join('') +
     names.map(function(n){ return '<th '+thq+'>'+esc(n)+'</th>'; }).join('') +
     ['ผลสรุป','ผู้ตรวจ','ปัญหาที่พบ / แจ้งลูกค้า'].map(function(t){ return '<th '+th+'>'+t+'</th>'; }).join('') + '</tr>';
+  if (!rows.length) h += '<tr><td colspan="'+(12+names.length+3)+'" style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;border:1px solid #e2e8f0;">ยังไม่มีบันทึกตรวจรับในช่วงที่เลือก</td></tr>';
   rows.forEach(function(x, k){
     var i = x.ins, rejd = i.verdict === 'reject';
     var nt = i.notified ? 'แจ้งลูกค้าแล้ว '+_inspFmtDT(i.notified.at)+(i.notified.by?' ('+esc(i.notified.by)+')':'') :
@@ -3889,12 +3882,13 @@ function inspMarkNotified(id) {
 }
 
 function _inspExportRows() {
-  var rows = inspRows(), names = inspItemNames(rows);
-  var head = ['ลำดับ','วันที่','เลขบิล','ลูกค้า','ชิ้นงาน','Cust. Lot No.','จำนวนรับ (ชิ้น)','จำนวนรับ (กก.)','จำนวนตามบิล','จำนวน&บิล','Class','สุ่มตรวจ (ชิ้น)','Ac','Re','พบเสีย'].concat(names).concat(['ผลสรุป','ผู้ตรวจ','ปัญหาที่พบ','แจ้งลูกค้า']);
+  var rows = inspRows(), names = inspItems.slice();
+  inspItemNames(rows).forEach(function(n){ if (names.indexOf(n) < 0) names.push(n); });
+  var head = ['ลำดับ','วันที่','เลขบิล','ลูกค้า','ชิ้นงาน','Cust. Lot No.','จำนวนรับ (ชิ้น)','จำนวนรับ (กก.)','จำนวนรับตรงตามบิล','Class','สุ่มตรวจ (ชิ้น)','Ac','Re','พบเสีย'].concat(names).concat(['ผลสรุป','ผู้ตรวจ','ปัญหาที่พบ','แจ้งลูกค้า']);
   var out = [head];
   rows.forEach(function(x, k){
     var i = x.ins, kg = i.lotKg || x.rec.qtyKg || 0;
-    out.push([k+1, _inspFmtD(x.date), x.bill, x.cust, x.part, x.lot, i.lotPcs, kg ? Number(kg).toFixed(2) : '', i.billQty+(i.billUnit==='kg'?' กก.':''), i.qtyOk?'OK':'NG', i.cls, i.n, i.ac, i.re, i.defects]
+    out.push([k+1, _inspFmtD(x.date), x.bill, x.cust, x.part, x.lot, i.lotPcs, kg ? Number(kg).toFixed(2) : '', i.qtyOk?'OK':'NG', i.cls, i.n, i.ac, i.re, i.defects]
       .concat(names.map(function(n){ var v = _inspItemVal(i, n); return v==='ok'?'OK':v==='ng'?'NG':''; }))
       .concat([i.verdict==='reject'?'ปฏิเสธ':'ยอมรับ', i.inspector||'', i.problem||'', i.notified?('แจ้งแล้ว '+_inspFmtDT(i.notified.at)+' '+(i.notified.by||'')):'']));
   });
