@@ -402,6 +402,10 @@ if ('caches' in window) {
       🚚 รอบนี้เป็น<strong>เที่ยวพิเศษ/เร่งด่วน</strong> (นอกรอบส่งปกติ)
     </label>
 
+    <div class="field" style="margin:8px 0;">
+      <label>ผู้ตรวจสอบ <span style="color:var(--red);">*</span> <span style="font-size:10px;color:var(--text-muted);">— ใส่ชื่อผู้ล็อกอินให้อัตโนมัติ แก้ได้</span></label>
+      <input type="text" id="inInspector" placeholder="ชื่อผู้ตรวจสอบ" autocomplete="off">
+    </div>
     <!-- สรุปผล -->
     <div style="display:flex;gap:8px;margin-bottom:0;">
       <button id="qcPassBtn" onclick="setQCResult('pass')"
@@ -424,6 +428,10 @@ if ('caches' in window) {
     <div class="card-label">📎 Certificate / เอกสารแนบ</div>
     <div style="font-size:11px;color:var(--text-muted);margin-bottom:10px;">
       ถ่ายรูป Certificate หรือแนบไฟล์ PDF ได้เลย (เก็บในระบบโดยตรง ไม่ต้องอัปโหลด Google Drive)
+    </div>
+    <div class="field" style="margin-bottom:10px;">
+      <label>Certificate No. <span style="font-size:10px;color:var(--text-muted);">— เลขที่ในใบรับรอง (ลงรายงาน APK-FR-PU-005)</span></label>
+      <input type="text" id="inCertNo" placeholder="เช่น COA-2026-0123 (ไม่มีเว้นว่าง)" autocomplete="off">
     </div>
     <div id="certList" style="margin-bottom:8px;"></div>
 
@@ -453,6 +461,22 @@ if ('caches' in window) {
   <div style="padding:0 0 12px;">
     <button class="btn btn-green" onclick="addChemIn()">📥 บันทึกรับเข้า</button>
     <div id="toast-in" class="toast" style="margin-top:8px;"></div>
+  </div>
+
+  <!-- ─── รายงานบันทึกการรับเข้าวัตถุดิบ (APK-FR-PU-005) ─── -->
+  <div class="card" style="margin-top:0;" id="pu5Card">
+    <div class="card-label">📋 บันทึกการรับเข้าวัตถุดิบ (APK-FR-PU-005)</div>
+    <div class="grid2" style="margin-bottom:8px;">
+      <div class="field" style="margin:0;"><label>ตั้งแต่วันที่</label><input type="date" id="pu5From" onchange="renderPu5Report()"></div>
+      <div class="field" style="margin:0;"><label>ถึงวันที่</label><input type="date" id="pu5To" onchange="renderPu5Report()"></div>
+    </div>
+    <div class="field" style="margin-bottom:8px;"><input type="text" id="pu5Search" placeholder="🔎 ค้นหา ผู้ขาย / รายการ / PO / Certificate No." oninput="renderPu5Report()"></div>
+    <div style="display:flex;gap:8px;margin-bottom:8px;">
+      <button type="button" onclick="pu5Print()" style="flex:1;padding:10px;border-radius:10px;border:1.5px solid var(--blue);background:#fff;color:var(--blue);font-weight:600;cursor:pointer;">🖨️ พิมพ์</button>
+      <button type="button" onclick="pu5Csv()" style="flex:1;padding:10px;border-radius:10px;border:1.5px solid var(--blue);background:#fff;color:var(--blue);font-weight:600;cursor:pointer;">📥 Excel (CSV)</button>
+    </div>
+    <div id="pu5Summary" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;"></div>
+    <div id="pu5Table" style="overflow-x:auto;"></div>
   </div>
 </div>
 
@@ -675,7 +699,7 @@ function tab(t) {
     if (btns[i]) btns[i].classList.toggle('active', n===t);
   });
   if (t==='stock') { populateStockSel(); renderStockCard(); }
-  if (t==='in')    { renderInSelect(); loadQCTopics(); renderQCChecklist(); renderCertLinks(); }
+  if (t==='in')    { renderInSelect(); loadQCTopics(); renderQCChecklist(); renderCertLinks(); try { pu5Init(); } catch(e){ console.warn('pu5Init', e); } }
   if (t==='items') { renderItemsList(); }
 }
 
@@ -1254,13 +1278,21 @@ function renderInSelect() {
 }
 
 // ══ QC Topics ══
-var qcTopics = ['สภาพบรรจุภัณฑ์','สีและลักษณะทางกายภาพ','กลิ่น','ปริมาณตรงตามใบส่งของ','มี Certificate แนบ','จัดส่งตรงเวลา'];
+var PU5_COA_TOPIC = 'ผล COA/Certificate ตรงสเปก (ความเข้มข้น/เกรด)';
+var qcTopics = ['สภาพบรรจุภัณฑ์','สีและลักษณะทางกายภาพ','กลิ่น','ปริมาณตรงตามใบส่งของ','มี Certificate แนบ',PU5_COA_TOPIC,'จัดส่งตรงเวลา'];
 var qcResults = {}; // { topicIdx: 'pass'|'fail'|'' }
 var certLinks = []; // [{name, url}]
 var _qcResult = ''; // 'pass' | 'fail' | ''
 
 function loadQCTopics() {
   try { qcTopics = JSON.parse(localStorage.getItem('master_qcTopics') || JSON.stringify(qcTopics)); } catch(e){}
+  // ย้ายข้อมูลครั้งเดียว: เครื่องที่เคยบันทึกรายการหัวข้อไว้แล้ว → เติมหัวข้อ COA/Certificate ตรงสเปก (ถ้าลบทิ้งเองภายหลังจะไม่เติมกลับ)
+  try {
+    if (!localStorage.getItem('master_qcTopics_coa1')) {
+      if (qcTopics.indexOf(PU5_COA_TOPIC) < 0) { var ti = qcTopics.indexOf('จัดส่งตรงเวลา'); if (ti < 0) qcTopics.push(PU5_COA_TOPIC); else qcTopics.splice(ti, 0, PU5_COA_TOPIC); }
+      localStorage.setItem('master_qcTopics', JSON.stringify(qcTopics)); localStorage.setItem('master_qcTopics_coa1', '1');
+    }
+  } catch(e){}
 }
 function saveQCTopics() {
   try { localStorage.setItem('master_qcTopics', JSON.stringify(qcTopics)); } catch(e){}
@@ -1573,16 +1605,21 @@ function addChemIn() {
   var poRefId  = document.getElementById('inPoRef').value;
   var poRef    = poListCache.find(function(p){ return p.id===poRefId; });
   var specialTrip = document.getElementById('inSpecialTrip').checked;
+  var certNo   = (document.getElementById('inCertNo')||{value:''}).value.trim();
+  var inspector = (document.getElementById('inInspector')||{value:''}).value.trim();
 
   if (!chemId)   { showToast('in','กรุณาเลือกรายการเคมี','err'); return; }
   if (!date)     { showToast('in','กรุณาระบุวันที่','err'); return; }
   if (!liter)    { showToast('in','กรุณากรอกปริมาณ (ลิตร)','err'); return; }
   if (!receiver) { showToast('in','กรุณาระบุชื่อผู้รับของ','err'); return; }
+  if (qcResult && !inspector) { showToast('in','กรุณาระบุชื่อผู้ตรวจสอบ','err'); return; }
 
   chemRecords.unshift({
     id: Date.now(), chemId, type:'in',
     date, bill, liter, bucket, price, note,
     receiver,
+    certNo: certNo,       // Certificate No. (รายงาน APK-FR-PU-005)
+    inspector: inspector, // ผู้ตรวจสอบ
     qcResult,       // 'pass'|'fail'|''
     qcFailReason: qcFail,
     qcTopicResults: qcSnap,
@@ -1596,7 +1633,7 @@ function addChemIn() {
   saveLocal(); fbSave();
 
   // reset form
-  ['inBill','inLiter','inBucket','inPrice','inNote','inReceiver','inQCFailReason','certLinkInput'].forEach(function(id){
+  ['inBill','inLiter','inBucket','inPrice','inNote','inReceiver','inQCFailReason','certLinkInput','inCertNo','inInspector'].forEach(function(id){
     var el=document.getElementById(id); if(el) el.value='';
   });
   document.getElementById('inChemSel').value='';
@@ -1609,8 +1646,119 @@ function addChemIn() {
   setQCResult('');
   renderQCChecklist();
   renderCertLinks();
+  try { pu5Init(); } catch(e){}
 
   showToast('in','✅ บันทึกรับเข้าสำเร็จ — '+liter.toFixed(2)+' ลิตร (QC: '+(qcResult==='pass'?'✅ ผ่าน':qcResult==='fail'?'❌ ไม่ผ่าน':'—')+')','ok');
+}
+
+// ══════════════════════════════════════
+//  รายงานบันทึกการรับเข้าวัตถุดิบ (APK-FR-PU-005) — ดึงจากรายการรับเข้าเคมี ไม่ต้องคีย์ซ้ำ
+// ══════════════════════════════════════
+var PU5_DOC = { code: 'APK-FR-PU-005', keep: '1 ปี', rev: 'Rev.00 : 02-04-18' };
+function _pu5esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function _pu5Local(d){ return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+function _pu5FmtD(iso){ var p = String(iso||'').split('-'); return p.length===3 ? p[2]+'/'+p[1]+'/'+p[0].slice(2) : (iso||''); }
+function _pu5Topic(rec, re) {
+  var names = rec.qcTopicNames || [], res = rec.qcTopicResults || {};
+  for (var i = 0; i < names.length; i++) { if (re.test(names[i])) return res[i] || ''; }
+  return null;   // ไม่มีหัวข้อนี้ในใบรับเข้านี้
+}
+function pu5Init() {
+  var f = document.getElementById('pu5From'), t = document.getElementById('pu5To'), now = new Date();
+  if (f && !f.value) f.value = _pu5Local(new Date(now.getFullYear(), now.getMonth(), 1));
+  if (t && !t.value) t.value = _pu5Local(now);
+  var ins = document.getElementById('inInspector');
+  if (ins && !ins.value && currentUserName) ins.value = currentUserName;
+  renderPu5Report();
+}
+function pu5Rows() {
+  var from = (document.getElementById('pu5From')||{}).value || '', to = (document.getElementById('pu5To')||{}).value || '';
+  var q = ((document.getElementById('pu5Search')||{}).value || '').trim().toLowerCase();
+  var rows = [];
+  chemRecords.forEach(function(r){
+    if (!r || r.type !== 'in') return;
+    if (from && (r.date||'') < from) return; if (to && (r.date||'') > to) return;
+    var it = chemItems.find(function(c){ return String(c.id) === String(r.chemId); }) || {};
+    var po = r.linkedPoNo || r.bill || '';
+    var pack = _pu5Topic(r, /บรรจุภัณฑ์/), coa = _pu5Topic(r, /COA|Certificate.*สเปก|สเปก/);
+    var failed = [], names = r.qcTopicNames || [], res = r.qcTopicResults || {};
+    names.forEach(function(n, i){ if (res[i] === 'fail') failed.push(n); });
+    var row = { rec: r, date: r.date||'', supplier: it.supplier||'', item: (it.code ? it.code+' — ' : '')+(it.name||''), bucket: r.bucket||0, liter: r.liter||0,
+      po: po, pack: pack, coa: coa, certNo: r.certNo||'', result: r.qcResult||'', inspector: r.inspector||'', failed: failed, reason: r.qcFailReason||'' };
+    if (q && (row.supplier+' '+row.item+' '+row.po+' '+row.certNo+' '+row.inspector).toLowerCase().indexOf(q) < 0) return;
+    rows.push(row);
+  });
+  rows.sort(function(a, b){ return a.date < b.date ? 1 : a.date > b.date ? -1 : (Number(b.rec.id) - Number(a.rec.id)); });
+  return rows;
+}
+function _pu5PackTxt(v){ return v === 'pass' ? 'ปกติ' : v === 'fail' ? 'ไม่ปกติ' : (v === null ? '' : '—'); }
+function _pu5Remark(x) { return (x.failed.length ? 'ไม่ผ่าน: '+x.failed.join(', ') : '') + (x.reason ? (x.failed.length?' · ':'')+x.reason : ''); }
+function renderPu5Report() {
+  var host = document.getElementById('pu5Table'), sm = document.getElementById('pu5Summary');
+  if (!host) return;
+  var rows = pu5Rows();
+  var ok = rows.filter(function(x){ return x.result === 'pass'; }).length, ng = rows.filter(function(x){ return x.result === 'fail'; }).length;
+  if (sm) sm.innerHTML =
+    '<div style="padding:6px 12px;border:1px solid var(--border);border-radius:10px;text-align:center;"><div style="font-size:16px;font-weight:800;">'+rows.length+'</div><div style="font-size:10px;">รายการรับเข้า</div></div>' +
+    '<div style="padding:6px 12px;border:1px solid var(--border);border-radius:10px;text-align:center;"><div style="font-size:16px;font-weight:800;color:#15803d;">'+ok+'</div><div style="font-size:10px;">OK</div></div>' +
+    '<div style="padding:6px 12px;border:1px solid var(--border);border-radius:10px;text-align:center;"><div style="font-size:16px;font-weight:800;color:#dc2626;">'+ng+'</div><div style="font-size:10px;">NG</div></div>';
+  var th = 'style="background:#1e3a5f;color:#fff;padding:6px 5px;border:1px solid #cbd5e1;font-size:10px;white-space:nowrap;"';
+  var td = 'style="padding:5px;border:1px solid #e2e8f0;text-align:center;font-size:11px;white-space:nowrap;"', tdl = 'style="padding:5px;border:1px solid #e2e8f0;text-align:left;font-size:11px;"';
+  var h = '<table style="border-collapse:collapse;min-width:100%;background:#fff;"><tr>' +
+    ['วันที่','ผู้ขาย','รายการวัตถุดิบ','จำนวนรับเข้า<br>(ถัง)','ปริมาณ<br>(ลิตร)','P/O No.','สภาพ<br>บรรจุภัณฑ์','Certificate No.','คุณภาพเคมี<br>(COA ตรงสเปก)','OK','NG','ผู้ตรวจสอบ','หมายเหตุ'].map(function(t){ return '<th '+th+'>'+t+'</th>'; }).join('') + '</tr>';
+  if (!rows.length) h += '<tr><td colspan="13" style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;border:1px solid #e2e8f0;">ยังไม่มีบันทึกรับเข้าในช่วงที่เลือก</td></tr>';
+  rows.forEach(function(x){
+    var cq = x.coa === null ? '' : x.coa === 'pass' ? '<b style="color:#15803d;">OK</b>' : x.coa === 'fail' ? '<b style="color:#dc2626;">NG</b>' : '—';
+    h += '<tr><td '+td+'>'+_pu5FmtD(x.date)+'</td><td '+tdl+'>'+_pu5esc(x.supplier)+'</td><td '+tdl+'>'+_pu5esc(x.item)+'</td><td '+td+'>'+(x.bucket||'')+'</td><td '+td+'>'+Number(x.liter).toLocaleString()+'</td>' +
+      '<td '+td+'>'+_pu5esc(x.po)+'</td><td '+td+'>'+(x.pack==='fail'?'<b style="color:#dc2626;">'+_pu5PackTxt(x.pack)+'</b>':_pu5PackTxt(x.pack))+'</td><td '+td+'>'+_pu5esc(x.certNo)+'</td><td '+td+'>'+cq+'</td>' +
+      '<td '+td+'>'+(x.result==='pass'?'<b style="color:#15803d;">✓</b>':'')+'</td><td '+td+'>'+(x.result==='fail'?'<b style="color:#dc2626;">✓</b>':'')+'</td>' +
+      '<td '+td+'>'+_pu5esc(x.inspector)+'</td><td '+tdl+'>'+_pu5esc(_pu5Remark(x))+'</td></tr>';
+  });
+  host.innerHTML = h + '</table>';
+}
+function pu5Csv() {
+  var rows = pu5Rows(); if (!rows.length) { alert('ไม่มีข้อมูลในช่วงที่เลือก'); return; }
+  var out = [['ลำดับ','วันที่','ผู้ขาย','รายการวัตถุดิบ','จำนวนรับเข้า (ถัง)','ปริมาณ (ลิตร)','P/O No.','สภาพบรรจุภัณฑ์','Certificate No.','คุณภาพเคมี (COA ตรงสเปก)','ผลตรวจรับเข้า','ผู้ตรวจสอบ','หมายเหตุ']];
+  rows.forEach(function(x, i){
+    out.push([i+1, _pu5FmtD(x.date), x.supplier, x.item, x.bucket||'', x.liter, x.po, _pu5PackTxt(x.pack), x.certNo, x.coa===null?'':x.coa==='pass'?'OK':x.coa==='fail'?'NG':'', x.result==='pass'?'OK':x.result==='fail'?'NG':'', x.inspector, _pu5Remark(x)]);
+  });
+  var csv = out.map(function(r){ return r.map(function(v){ return '"'+(v==null?'':v).toString().replace(/"/g,'""')+'"'; }).join(','); }).join('\n');
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿'+csv], {type:'text/csv;charset=utf-8;'}));
+  a.download = PU5_DOC.code+'_'+((document.getElementById('pu5From')||{}).value||'')+'_'+((document.getElementById('pu5To')||{}).value||'')+'.csv'; a.click();
+}
+function pu5PrintHtml() {
+  var rows = pu5Rows(), f = (document.getElementById('pu5From')||{}).value, t = (document.getElementById('pu5To')||{}).value;
+  var PER = 20, pages = [], i;
+  for (i = 0; i < rows.length; i += PER) pages.push(rows.slice(i, i + PER));
+  if (!pages.length) pages.push([]);
+  var logo = '<div style="font-family:Georgia,serif;font-style:italic;font-weight:700;font-size:26px;color:#1d4f91;line-height:1;">APK<div style="font-size:5.5px;font-style:normal;letter-spacing:.3px;font-family:sans-serif;">APK PLATING SERVICE CO.,LTD.</div></div>';
+  var head = '<thead><tr><th rowspan="2" style="width:7mm;">ลำดับ</th><th rowspan="2" style="width:15mm;">วันที่</th><th rowspan="2" style="width:30mm;">ผู้ขาย</th><th rowspan="2">รายการวัตถุดิบ</th><th colspan="2">จำนวนรับเข้า</th><th rowspan="2" style="width:22mm;">P/O No.</th><th rowspan="2" style="width:17mm;">สภาพ<br>บรรจุภัณฑ์</th><th rowspan="2" style="width:25mm;">Certificate No.</th><th rowspan="2" style="width:20mm;">คุณภาพเคมี<br>(COA ตรงสเปก)</th><th colspan="2">ผลการตรวจรับเข้า</th><th rowspan="2" style="width:22mm;">ผู้ตรวจสอบ</th><th rowspan="2" style="width:36mm;">หมายเหตุ</th></tr>' +
+    '<tr><th style="width:14mm;">ถัง/ถุง/<br>แกลลอน</th><th style="width:15mm;">ลิตร<br>(Kgs.)</th><th style="width:9mm;">OK</th><th style="width:9mm;">NG</th></tr></thead>';
+  var total = pages.length;
+  return '<html><head><meta charset="utf-8"><title>'+PU5_DOC.code+'</title><style>' +
+    '@page{size:A4 landscape;margin:8mm}*{box-sizing:border-box}body{margin:0;font-family:"IBM Plex Sans Thai",Tahoma,sans-serif;color:#000}' +
+    '.pg{width:281mm;height:194mm;position:relative;page-break-after:always;overflow:hidden}.pg:last-child{page-break-after:auto}' +
+    'table{width:100%;border-collapse:collapse;table-layout:auto}th,td{border:1px solid #000;padding:2px 3px;text-align:center;font-size:9px;color:#000;background:#fff}' +
+    'th{font-weight:700;font-size:8.5px}td.l{text-align:left}tr.e td{height:6.6mm}' +
+    '.ft{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;font-size:8.5px}</style></head><body>' +
+    pages.map(function(pr, pi){
+      var body = '';
+      pr.forEach(function(x, k){
+        body += '<tr><td>'+(pi*PER+k+1)+'</td><td>'+_pu5FmtD(x.date)+'</td><td class="l">'+_pu5esc(x.supplier)+'</td><td class="l">'+_pu5esc(x.item)+'</td><td>'+(x.bucket||'')+'</td><td>'+Number(x.liter).toLocaleString()+'</td>' +
+          '<td>'+_pu5esc(x.po)+'</td><td>'+(x.pack==='fail'?'<b>'+_pu5PackTxt(x.pack)+'</b>':_pu5PackTxt(x.pack))+'</td><td>'+_pu5esc(x.certNo)+'</td><td>'+(x.coa===null?'':x.coa==='pass'?'OK':x.coa==='fail'?'<b>NG</b>':'—')+'</td>' +
+          '<td>'+(x.result==='pass'?'✓':'')+'</td><td>'+(x.result==='fail'?'<b>✓</b>':'')+'</td><td>'+_pu5esc(x.inspector)+'</td><td class="l">'+_pu5esc(_pu5Remark(x))+'</td></tr>';
+      });
+      for (var k2 = pr.length; k2 < PER; k2++) body += '<tr class="e">'+new Array(15).join('<td>&nbsp;</td>')+'</tr>';
+      return '<div class="pg"><div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">'+logo+'<div style="flex:1;text-align:center;font-size:16px;font-weight:700;">บันทึกการรับเข้าวัตถุดิบ</div><div style="font-size:9px;text-align:right;">ช่วงวันที่ '+_pu5FmtD(f)+' – '+_pu5FmtD(t)+'<br>หน้า '+(pi+1)+'/'+total+'</div></div>' +
+        '<table>'+head+'<tbody>'+body+'</tbody></table>' +
+        '<div style="font-size:8.5px;margin-top:5px;line-height:1.6;"><b><i>หมายเหตุ :</i></b> OK = จำนวนครบตามใบส่งของ, Certificate ตรงตามมาตรฐาน, บรรจุภัณฑ์ไม่แตก บวม หรือรั่ว<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;NG = ไม่ถูกต้อง, ไม่ดี, ไม่มี, ไม่ครบ</div>' +
+        '<div class="ft"><span>'+PU5_DOC.code+'</span><span>อายุการจัดเก็บเอกสาร '+PU5_DOC.keep+'</span><span>'+PU5_DOC.rev+'</span></div></div>';
+    }).join('') + '</body></html>';
+}
+function pu5Print() {
+  if (!pu5Rows().length) { alert('ไม่มีข้อมูลในช่วงที่เลือก'); return; }
+  var w = window.open('', '_blank'); if (!w) { alert('เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — อนุญาตป๊อปอัปแล้วลองใหม่'); return; }
+  w.document.write(pu5PrintHtml()); w.document.close(); setTimeout(function(){ try { w.print(); } catch(e){} }, 400);
 }
 
 // ══ ITEMS ══
