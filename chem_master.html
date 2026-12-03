@@ -564,6 +564,22 @@ if ('caches' in window) {
         </select>
       </div>
       <div style="grid-column:1/-1;">
+        <label style="font-size:10px;color:var(--text-muted);">คุณภาพเคมี (COA ตรงสเปก — ความเข้มข้น/เกรด)</label>
+        <select id="editInCOA" style="width:100%;padding:8px;border-radius:8px;border:1.5px solid var(--border);font-size:13px;box-sizing:border-box;">
+          <option value="">— ไม่ระบุ —</option>
+          <option value="pass">✅ OK (ตรงสเปก)</option>
+          <option value="fail">❌ NG (ไม่ตรงสเปก)</option>
+        </select>
+      </div>
+      <div>
+        <label style="font-size:10px;color:var(--text-muted);">Certificate No.</label>
+        <input type="text" id="editInCertNo" autocomplete="off" style="width:100%;padding:8px;border-radius:8px;border:1.5px solid var(--border);font-size:13px;box-sizing:border-box;">
+      </div>
+      <div>
+        <label style="font-size:10px;color:var(--text-muted);">ผู้ตรวจสอบ</label>
+        <input type="text" id="editInInspector" autocomplete="off" style="width:100%;padding:8px;border-radius:8px;border:1.5px solid var(--border);font-size:13px;box-sizing:border-box;">
+      </div>
+      <div style="grid-column:1/-1;">
         <label style="font-size:10px;color:var(--text-muted);">📎 Certificate / เอกสารแนบ</label>
         <div id="editCertList" style="margin:4px 0 8px;"></div>
         <div style="display:flex;gap:6px;align-items:center;">
@@ -1663,6 +1679,14 @@ function _pu5Topic(rec, re) {
   for (var i = 0; i < names.length; i++) { if (re.test(names[i])) return res[i] || ''; }
   return null;   // ไม่มีหัวข้อนี้ในใบรับเข้านี้
 }
+// ตั้งผลหัวข้อ "COA ตรงสเปก" ของรายการรับเข้า (ใช้ตอนแก้ย้อนหลัง) — ถ้ารายการเก่ายังไม่มีหัวข้อนี้ เติมต่อท้ายรายการหัวข้อ
+function pu5SetCoa(rec, val) {
+  var names = (rec.qcTopicNames || []).slice(), res = Object.assign({}, rec.qcTopicResults || {}), idx = -1;
+  for (var i = 0; i < names.length; i++) { if (/COA|สเปก/.test(names[i])) { idx = i; break; } }
+  if (idx < 0) { if (!val) return; names.push(PU5_COA_TOPIC); idx = names.length - 1; }
+  res[idx] = val;
+  rec.qcTopicNames = names; rec.qcTopicResults = res;
+}
 function pu5Init() {
   var f = document.getElementById('pu5From'), t = document.getElementById('pu5To'), now = new Date();
   if (f && !f.value) f.value = _pu5Local(new Date(now.getFullYear(), now.getMonth(), 1));
@@ -2053,6 +2077,10 @@ function openEditInRecord(id) {
   document.getElementById('editInReceiver').value = rec.receiver || '';
   document.getElementById('editInNote').value     = rec.note || '';
   document.getElementById('editInQCResult').value = rec.qcResult || '';
+  var _coa = _pu5Topic(rec, /COA|สเปก/);
+  document.getElementById('editInCOA').value      = (_coa === 'pass' || _coa === 'fail') ? _coa : '';
+  document.getElementById('editInCertNo').value   = rec.certNo || '';
+  document.getElementById('editInInspector').value = rec.inspector || '';
   _editCertLinks = (rec.certLinks || []).slice();
   renderEditCertList();
   var msg = document.getElementById('editInMsg'); msg.style.display='none';
@@ -2075,12 +2103,15 @@ function saveEditInRecord() {
   var receiver = document.getElementById('editInReceiver').value.trim();
   var note     = document.getElementById('editInNote').value.trim();
   var qcResult = document.getElementById('editInQCResult').value;
+  var coa      = document.getElementById('editInCOA').value;
+  var certNo   = document.getElementById('editInCertNo').value.trim();
+  var inspector = document.getElementById('editInInspector').value.trim();
   var msg = document.getElementById('editInMsg');
 
   if (!date)  { msg.style.cssText='display:block;background:#fdf0f0;color:#9b2c2c;padding:8px;border-radius:8px;font-size:12px;text-align:center;'; msg.textContent='❌ กรุณาระบุวันที่'; return; }
   if (!liter) { msg.style.cssText='display:block;background:#fdf0f0;color:#9b2c2c;padding:8px;border-radius:8px;font-size:12px;text-align:center;'; msg.textContent='❌ กรุณากรอกปริมาณ (ลิตร)'; return; }
 
-  var fields = { date:date, bill:bill, liter:liter, bucket:bucket, price:price, receiver:receiver, note:note, qcResult:qcResult };
+  var fields = { date:date, bill:bill, liter:liter, bucket:bucket, price:price, receiver:receiver, note:note, qcResult:qcResult, coa:coa, certNo:certNo, inspector:inspector };
 
   // ยกเว้นถ้าคนที่ล็อกอินอยู่ตอนนี้มีสิทธิ์นี้อยู่แล้ว (currentEditInApprove — admin ได้สิทธิ์นี้เสมอ) ก็ถือว่าอนุมัติในตัว
   if (currentEditInApprove === true) {
@@ -2139,7 +2170,7 @@ function _commitEditInRecord(id, fields, approverInfo) {
   // เก็บประวัติการแก้ไขไว้เพื่อตรวจสอบย้อนหลัง
   if (!rec.editHistory) rec.editHistory = [];
   rec.editHistory.push({
-    before: { date:rec.date, bill:rec.bill, liter:rec.liter, bucket:rec.bucket, price:rec.price, receiver:rec.receiver, note:rec.note, qcResult:rec.qcResult },
+    before: { date:rec.date, bill:rec.bill, liter:rec.liter, bucket:rec.bucket, price:rec.price, receiver:rec.receiver, note:rec.note, qcResult:rec.qcResult, certNo:rec.certNo||'', inspector:rec.inspector||'', coa:_pu5Topic(rec, /COA|สเปก/)||'' },
     editedBy: approvedBy, editedAt: approverInfo ? approverInfo.at : new Date().toISOString()
   });
 
@@ -2151,6 +2182,9 @@ function _commitEditInRecord(id, fields, approverInfo) {
   rec.receiver = fields.receiver;
   rec.note     = fields.note;
   rec.qcResult = fields.qcResult;
+  rec.certNo   = fields.certNo || '';
+  rec.inspector = fields.inspector || '';
+  pu5SetCoa(rec, fields.coa || '');
   rec.lastEditedBy = approvedBy;
   rec.lastEditedAt = approverInfo ? approverInfo.at : new Date().toISOString();
 
