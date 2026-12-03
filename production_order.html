@@ -580,7 +580,7 @@ async function loadActualOutput() {
     try {
       // ── 1. live.json: real-time ระหว่างกะที่กำลังทำงาน ──
       var hasLiveToday = false;
-      var liveDates = {};   // วันที่ของรอบสด (ยังไม่กดบันทึก) — ใช้กันนับซ้ำกับ dayRecords
+      var liveIds = {};   // รหัสรอบสด (ยังไม่กดบันทึก) — ใช้กันนับซ้ำกับ dayRecords
       var rLive = await fetch(FB_LINES[line] + '/live.json');
       actualDiag[line].live.ok = rLive.ok;
       if (rLive.ok) {
@@ -598,7 +598,7 @@ async function loadActualOutput() {
               // วันของรอบ = จาก Pro Lot No. (DDMMYYYY) ที่ติดมากับรอบนั้น — รอบที่ยังไม่กดบันทึกแล้วข้ามเที่ยงคืนจะไม่ถูกนับเป็นวันใหม่ผิด
               var bDate = liveDate, lm = /^(\d{2})(\d{2})(\d{4})$/.exec(String(barrel.lotNo || '').trim());
               if (lm) bDate = lm[3] + '-' + lm[2] + '-' + lm[1];
-              liveDates[bDate] = true;
+              if (barrel.id != null) liveIds[barrel.id] = true;
               allBarrelData[line].push({
                 date:    bDate,
                 time:    barrel.time || '00:00',
@@ -626,11 +626,12 @@ async function loadActualOutput() {
           dayRecords.forEach(function(day, dayIdx) {
             if (!day || !day.date) return;
             // ถ้า live วันนี้มีข้อมูล → ข้าม dayRecord วันนี้ (ป้องกันนับซ้ำ)
-            if (liveDates[day.date]) return;
+            // (กันนับซ้ำทำที่ระดับ "รอบ" ด้านล่างด้วยรหัสรอบ ไม่ข้ามทั้งรายงาน — เพราะหลังบันทึกวันแล้วอาจมีรอบใหม่ค้างในข้อมูลสดของวันเดียวกัน)
             var shiftId = String(day.id || (day.date + '_' + dayIdx));
             (day.rows || day.barrels || []).forEach(function(barrel) {
               var pno = extractPartNo(barrel.partName);
               if (!pno) return;
+              if (barrel.id != null && liveIds[barrel.id]) return;   // รอบนี้อยู่ในข้อมูลสดแล้ว — ไม่นับซ้ำ
               // วันของรอบ = จาก Pro Lot No. (DDMMYYYY) ของรอบนั้น — กะกลางคืนที่ชุบข้ามเที่ยงคืนแล้วกดบันทึกเป็นรายงานวันถัดไป จะยังนับเป็นวันที่ชุบจริง
               var bDate = day.date, lm = /^(\d{2})(\d{2})(\d{4})$/.exec(String(barrel.lotNo || '').trim());
               if (lm) bDate = lm[3] + '-' + lm[2] + '-' + lm[1];
