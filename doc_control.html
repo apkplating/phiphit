@@ -470,6 +470,25 @@ if ('caches' in window) {
         <div class="login-err" id="importErr"></div>
         <button class="btn btn-primary" id="importBtn">นำเข้าเอกสาร</button>
         <div class="hint" style="margin-top:10px;">นำเข้าได้ทีละไฟล์ — ถ้าเอกสารรหัสเดียวกันมีอยู่แล้วในบัญชีแม่บท ระบบจะเพิ่มเป็นประวัติการแก้ไขครั้งใหม่ต่อท้ายให้อัตโนมัติ</div>
+
+        <hr style="border:none;border-top:2px dashed var(--border);margin:22px 0 14px;">
+        <h2 style="font-size:15px;">📦 นำเข้าหลายไฟล์ (เลือกทั้งโฟลเดอร์ได้)</h2>
+        <div class="sub">อ่านรหัสและชื่อเอกสารจากชื่อไฟล์ เช่น <span class="mono">OPS-PR-033 (ยาเคลือบสีดำ)_stamped.pdf</span> → รหัส OPS-PR-033 · แก้รายแถวได้ก่อนนำเข้า</div>
+        <div class="row">
+          <div class="field"><label>เลือกไฟล์ PDF หลายไฟล์</label><input type="file" id="bulkFiles" accept="application/pdf" multiple onchange="bulkLoad(this.files)"></div>
+          <div class="field"><label>หรือเลือกทั้งโฟลเดอร์</label><input type="file" id="bulkDir" webkitdirectory multiple onchange="bulkLoad(this.files)"></div>
+        </div>
+        <div class="row">
+          <div class="field"><label>ครั้งที่แก้ไข (Rev.) ใช้กับทุกไฟล์</label><input type="text" id="bulkRev" value="00" onchange="bulkRevApply()"></div>
+          <div class="field"><label>วันที่บังคับใช้ (ทุกไฟล์)</label><input type="date" id="bulkDate"></div>
+        </div>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:10px;cursor:pointer;"><input type="checkbox" id="bulkUseMtime"> ใช้วันที่แก้ไขไฟล์ของแต่ละไฟล์แทนวันที่ด้านบน</label>
+        <div class="field"><label>แผนกที่มีสิทธิ์ดู (ใช้กับทุกไฟล์)</label><div class="check-group" id="bulkViewDepts"></div></div>
+        <div id="bulkTable" style="margin:10px 0;"></div>
+        <div class="login-err" id="bulkErr"></div>
+        <button class="btn btn-primary" id="bulkImportBtn" style="display:none;" onclick="bulkImportAll()">นำเข้าที่เลือก</button>
+        <div class="hint" id="bulkProg" style="margin-top:8px;"></div>
+        <div class="hint">รหัสที่มีอยู่แล้วใน Rev. เดียวกันจะถูกข้าม · รหัสเดิมที่ Rev. ใหม่จะเพิ่มต่อท้ายประวัติการแก้ไขให้</div>
       </div>
 
       <div class="card admin-sub" id="admin-perm" style="display:none;">
@@ -1458,6 +1477,155 @@ function doImport(){
   });
 }
 
+/* ── Admin: นำเข้าหลายไฟล์ (เลือกทั้งโฟลเดอร์ได้) ── */
+var bulkRows = [], bulkRunning = false;
+function bulkParseName(fileName){
+  var base = fileName.replace(/\.pdf$/i, '').replace(/[_\s-]*stamped[_\s]*$/i, '').trim();
+  var m = base.match(/^((?:APK-)?[A-Za-z]{2,4}-[A-Za-z]{2}-\d{1,4})[\s_\-]*(.*)$/);
+  if (!m) return { code: '', name: base.replace(/_/g, ' ').trim() };
+  var name = (m[2] || '').trim();
+  var p = name.match(/^\((.*)\)$/); if (p) name = p[1];
+  name = name.replace(/^[\s_\-\(]+|[\s_\-\)]+$/g, '').replace(/_/g, ' ').trim();
+  var cd = m[1].toUpperCase(); if (cd.indexOf('APK-') !== 0) cd = 'APK-' + cd;
+  return { code: cd, name: name };
+}
+function _bulkLocalDate(ms){ var d = new Date(ms); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+function renderBulkViewDepts(){
+  var wrap = $('bulkViewDepts'); if (!wrap || wrap.dataset.done) return;
+  var def = CAT_VIEW['OPS'] || ['Production','Quality Assurance','Maintenance','Management Dept./QMR'];
+  wrap.innerHTML = '';
+  APPROVAL_DEPTS.forEach(function(dep){
+    var lab = document.createElement('label'); lab.className = 'check-opt';
+    lab.innerHTML = '<input type="checkbox" value="'+escapeHtml(dep)+'"'+(def.indexOf(dep) !== -1 ? ' checked' : '')+'> '+escapeHtml(dep);
+    wrap.appendChild(lab);
+  });
+  wrap.dataset.done = '1';
+  if (!$('bulkDate').value) $('bulkDate').value = new Date().toISOString().slice(0,10);
+}
+function bulkTypeOptions(sel){ return DOC_TYPES.map(function(t){ return '<option value="'+escapeHtml(t.code)+'"'+(t.code===sel?' selected':'')+'>'+escapeHtml(t.code)+'</option>'; }).join(''); }
+function bulkDeptOptions(sel){ return DOC_DEPTS.map(function(d){ return '<option value="'+escapeHtml(d.code)+'"'+(d.code===sel?' selected':'')+'>'+escapeHtml(d.code)+'</option>'; }).join(''); }
+function bulkLoad(files){
+  var arr = Array.prototype.slice.call(files || []).filter(function(f){ return /\.pdf$/i.test(f.name); });
+  if (!arr.length){ toast('ไม่พบไฟล์ PDF', true); return; }
+  arr.sort(function(a, b){ return a.name.localeCompare(b.name, 'en'); });
+  var rev = ($('bulkRev').value.trim() || '00');
+  bulkRows = arr.map(function(f){
+    var p = bulkParseName(f.name), seg = p.code.replace(/^APK-/, '').split('-');
+    var type = DOC_TYPES.some(function(t){ return t.code === seg[0]; }) ? seg[0] : '';
+    var dept = DOC_DEPTS.some(function(d){ return d.code === seg[1]; }) ? seg[1] : '';
+    return { file: f, code: p.code, name: p.name, rev: rev, type: type, dept: dept, sel: true, done: false, err: '' };
+  });
+  fbGet(PATHS.master).then(function(m){ allMaster = m || allMaster || {}; }).catch(function(){}).finally(renderBulkTable);
+}
+function _bulkStatus(r, i){
+  if (r.done) return '<span style="color:#15803d;font-weight:700;">✓ นำเข้าแล้ว</span>';
+  if (r.err) return '<span style="color:#dc2626;">✗ '+escapeHtml(r.err)+'</span>';
+  var problems = [];
+  if (!r.code) problems.push('ไม่พบรหัสในชื่อไฟล์');
+  if (!r.name) problems.push('ไม่มีชื่อ');
+  if (!r.type) problems.push('เลือกประเภท');
+  if (!r.dept) problems.push('เลือกแผนก');
+  if (problems.length) return '<span style="color:#b45309;">'+problems.join(' · ')+'</span>';
+  var dupInSet = bulkRows.some(function(o, j){ return j !== i && o.sel && r.sel && o.code === r.code; });
+  if (dupInSet) return '<span style="color:#b45309;">รหัสซ้ำในชุดนี้</span>';
+  var ex = allMaster && allMaster[r.code];
+  if (ex){
+    var has = (ex.revisions || []).some(function(v){ return String(v.rev) === String(r.rev); });
+    return has ? '<span style="color:#b45309;">มีแล้ว Rev.'+escapeHtml(r.rev)+' — ข้าม</span>' : '<span style="color:#1d4ed8;">มีแล้ว → เพิ่ม Rev.'+escapeHtml(r.rev)+'</span>';
+  }
+  return '<span style="color:#15803d;">ใหม่</span>';
+}
+function _bulkSkippable(r){ var ex = allMaster && allMaster[r.code]; return !!(ex && (ex.revisions || []).some(function(v){ return String(v.rev) === String(r.rev); })); }
+function renderBulkTable(){
+  var host = $('bulkTable'); if (!host) return;
+  if (!bulkRows.length){ host.innerHTML = ''; $('bulkImportBtn').style.display = 'none'; return; }
+  var h = '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;"><tr style="background:var(--navy);color:#fff;"><th style="padding:6px;"><input type="checkbox" id="bulkAll" checked onchange="bulkToggleAll(this.checked)"></th><th style="padding:6px;">ไฟล์</th><th>รหัส</th><th>ชื่อเอกสาร</th><th>Rev.</th><th>ประเภท</th><th>แผนก</th><th>สถานะ</th></tr>';
+  bulkRows.forEach(function(r, i){
+    var inp = 'style="width:100%;padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:12px;box-sizing:border-box;"';
+    h += '<tr style="border-bottom:1px solid var(--border);'+(r.done?'background:#f0fdf4;':'')+'"><td style="padding:4px;text-align:center;"><input type="checkbox" '+(r.sel?'checked ':'')+(r.done?'disabled ':'')+'onchange="bulkEdit('+i+',\'sel\',this.checked)"></td>' +
+      '<td style="padding:4px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="'+escapeHtml(r.file.name)+'">'+escapeHtml(r.file.name)+'</td>' +
+      '<td style="padding:4px;min-width:110px;"><input '+inp+' class="mono" value="'+escapeHtml(r.code)+'" onchange="bulkEdit('+i+',\'code\',this.value)"></td>' +
+      '<td style="padding:4px;min-width:200px;"><input '+inp+' value="'+escapeHtml(r.name)+'" onchange="bulkEdit('+i+',\'name\',this.value)"></td>' +
+      '<td style="padding:4px;width:56px;"><input '+inp+' value="'+escapeHtml(r.rev)+'" onchange="bulkEdit('+i+',\'rev\',this.value)"></td>' +
+      '<td style="padding:4px;"><select '+inp+' onchange="bulkEdit('+i+',\'type\',this.value)"><option value="">—</option>'+bulkTypeOptions(r.type)+'</select></td>' +
+      '<td style="padding:4px;"><select '+inp+' onchange="bulkEdit('+i+',\'dept\',this.value)"><option value="">—</option>'+bulkDeptOptions(r.dept)+'</select></td>' +
+      '<td style="padding:4px;white-space:nowrap;">'+_bulkStatus(r, i)+'</td></tr>';
+  });
+  host.innerHTML = h + '</table></div>';
+  var n = bulkRows.filter(function(r){ return r.sel && !r.done; }).length;
+  var b = $('bulkImportBtn'); b.style.display = ''; b.textContent = 'นำเข้าที่เลือก ('+n+' ไฟล์)'; b.disabled = bulkRunning || !n;
+}
+function bulkEdit(i, k, v){
+  var r = bulkRows[i]; if (!r) return;
+  r[k] = (k === 'sel') ? !!v : (k === 'code' ? String(v).trim().toUpperCase() : String(v).trim());
+  if (k === 'code'){
+    var seg = r.code.replace(/^APK-/, '').split('-');
+    if (!r.type && DOC_TYPES.some(function(t){ return t.code === seg[0]; })) r.type = seg[0];
+    if (!r.dept && DOC_DEPTS.some(function(d){ return d.code === seg[1]; })) r.dept = seg[1];
+  }
+  r.err = '';
+  renderBulkTable();
+}
+function bulkToggleAll(on){ bulkRows.forEach(function(r){ if (!r.done) r.sel = on; }); renderBulkTable(); }
+function bulkRevApply(){
+  var rev = ($('bulkRev').value.trim() || '00');
+  bulkRows.forEach(function(r){ if (!r.done) r.rev = rev; });
+  renderBulkTable();
+}
+function bulkImportAll(){
+  if (bulkRunning) return;
+  var viewDepts = Array.prototype.slice.call(document.querySelectorAll('#bulkViewDepts input:checked')).map(function(i){ return i.value; });
+  var useMtime = $('bulkUseMtime').checked, dateCommon = $('bulkDate').value;
+  var errEl = $('bulkErr'); errEl.textContent = '';
+  if (!viewDepts.length){ errEl.textContent = 'กรุณาเลือกแผนกที่มีสิทธิ์ดูอย่างน้อย 1 แผนก'; return; }
+  if (!useMtime && !dateCommon){ errEl.textContent = 'กรุณาระบุวันที่บังคับใช้'; return; }
+  var todo = [];
+  var bad = 0;
+  bulkRows.forEach(function(r, i){
+    if (!r.sel || r.done) return;
+    if (!r.code || !r.name || !r.type || !r.dept){ bad++; return; }
+    if (_bulkSkippable(r)) return;
+    todo.push(r);
+  });
+  if (bad){ errEl.textContent = 'มี '+bad+' แถวที่ข้อมูลยังไม่ครบ (ดูคอลัมน์สถานะ) — แก้ก่อนนำเข้า'; return; }
+  if (!todo.length){ errEl.textContent = 'ไม่มีไฟล์ที่ต้องนำเข้า (ที่เลือกไว้มี Rev. เดิมอยู่แล้ว)'; return; }
+  if (!confirm('นำเข้า '+todo.length+' ไฟล์เข้าระบบควบคุมเอกสารจริง ใช่หรือไม่?')) return;
+  bulkRunning = true; renderBulkTable();
+  var prog = $('bulkProg'), ok = 0, fail = 0, idx = 0;
+  function next(){
+    if (idx >= todo.length) return Promise.resolve();
+    var r = todo[idx++];
+    prog.textContent = 'กำลังนำเข้า '+idx+' / '+todo.length+' — '+r.code;
+    var date = useMtime ? _bulkLocalDate(r.file.lastModified) : dateCommon;
+    var importId = 'import_' + r.code.replace(/[^A-Za-z0-9]/g,'_') + '_' + Date.now() + '_' + idx;
+    return fileToBase64(r.file).then(function(b64){
+      return fbPut(PATHS.files + '/' + importId + '_final', {fileName: r.file.name, data: b64});
+    }).then(function(res){
+      if (res && res.ok === false) throw new Error('อัปโหลดไฟล์ไม่สำเร็จ ('+res.status+')');
+      return fbGet(PATHS.master + '/' + r.code);
+    }).then(function(existing){
+      var doc = existing || {docCode: r.code, docType: r.type, docDept: r.dept, docName: r.name, revisions: []};
+      doc.docName = r.name; doc.docType = r.type; doc.docDept = r.dept;
+      doc.status = 'active'; doc.viewDepts = viewDepts; doc.latestReqId = importId;
+      doc.revisions = doc.revisions || [];
+      doc.revisions.push({rev: r.rev, date: date, darNo: ''});
+      return fbPut(PATHS.master + '/' + r.code, doc).then(function(res){
+        if (res && res.ok === false) throw new Error('บันทึกบัญชีแม่บทไม่สำเร็จ ('+res.status+')');
+        allMaster[r.code] = doc;
+      });
+    }).then(function(){ r.done = true; r.sel = false; ok++; })
+      .catch(function(e){ r.err = e.message || 'ผิดพลาด'; fail++; })
+      .then(function(){ renderBulkTable(); return next(); });
+  }
+  next().then(function(){
+    bulkRunning = false;
+    prog.textContent = 'เสร็จสิ้น — สำเร็จ '+ok+' · ไม่สำเร็จ '+fail+(fail ? ' (แถวที่ไม่สำเร็จยังเลือกอยู่ กดนำเข้าซ้ำได้)' : '');
+    toast('นำเข้าหลายไฟล์: สำเร็จ '+ok+(fail ? ' · ไม่สำเร็จ '+fail : ''), !!fail);
+    renderBulkTable();
+    try { refreshLibrary(); } catch(e){}
+  });
+}
+
 /* ── Admin: สิทธิ์ผู้ใช้ ── */
 function renderPermTable(){
   CentralAuth.fetchUsers().then(function(res){
@@ -1730,7 +1898,7 @@ document.addEventListener('DOMContentLoaded', function(){
       if (sub === 'types') renderDocTypesList();
       if (sub === 'cat') renderCatTable();
       if (sub === 'depts') renderDeptsList();
-      if (sub === 'import') renderImportForm();
+      if (sub === 'import') { renderImportForm(); try { renderBulkViewDepts(); } catch(e){} }
       if (sub === 'notify') renderNotifyList();
       if (sub === 'links') renderLinks();
     });
