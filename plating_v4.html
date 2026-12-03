@@ -2461,6 +2461,7 @@ function validateDay() {
 function persist(rec) {
   try { localStorage.setItem('b1_lastRecorder', rec.recorder); } catch(e){}
   dayRecords.unshift(rec);
+  try { poMarkDayClosed(rec, 'B1'); } catch(e){}
   try { localStorage.setItem('b1_dayRecords', JSON.stringify(pruneForLocalStorage(dayRecords))); } catch(e){}
   todayBarrels = [];
   var _clearedAt = new Date().toISOString();
@@ -10956,12 +10957,44 @@ function _buildItems(orders, liveRows, lineFilter) {
   return items;
 }
 
+// ── V4/V5/V6 กดบันทึกวัน → ปักธง "ปิดวัน" ที่ NAS (po-dayclosed-วันที่) ให้หน้าใบสั่งผลิตสรุปยอดเก็บถาวร ──
+function poMarkDayClosed(rec, line) {
+  try {
+    var q = JSON.parse(localStorage.getItem('po_dayclosed_pending') || '[]');
+    q.push({ date: rec.date, line: line, by: rec.recorder || '', rounds: rec.barrels || (rec.rows || []).length || 0, closedAt: Date.now() });
+    localStorage.setItem('po_dayclosed_pending', JSON.stringify(q.slice(-20)));
+  } catch (e) {}
+  poFlushDayClosed();
+}
+async function poFlushDayClosed() {
+  var q = []; try { q = JSON.parse(localStorage.getItem('po_dayclosed_pending') || '[]'); } catch (e) {}
+  if (!q.length) return;
+  var left = [];
+  for (var i = 0; i < q.length; i++) {
+    var x = q[i], body = {}; body[x.line] = { closedAt: x.closedAt, by: x.by, rounds: x.rounds, date: x.date };
+    try {
+      var r = await fetch('https://platingapp-92e21-c1346-default-rtdb.asia-southeast1.firebasedatabase.app/po-dayclosed-' + x.date + '.json', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) left.push(x);
+    } catch (e) { left.push(x); }
+  }
+  try { localStorage.setItem('po_dayclosed_pending', JSON.stringify(left)); } catch (e) {}
+}
+setInterval(function(){ try { poFlushDayClosed(); } catch (e) {} }, 60000);
+// ตัดรายการที่ถูกยกเลิก/หยุดการผลิตจากหน้าใบสั่งผลิตออก — ไม่แสดงในแถบ/ป๊อปอัป/เตือนอีก
+function poStripCancelled(orders) {
+  return (orders || []).map(function(po) {
+    var c = {}; for (var k in po) c[k] = po[k];
+    c.items = (po.items || []).filter(function(it) { return !it.cancelled; });
+    return c;
+  });
+}
+
 async function fetchPOOrders() {
   try {
     var r = await fetch(PO_FB_PATH);
     if (!r.ok) return [];
     var d = await r.json();
-    return Array.isArray(d) ? d : (d ? Object.values(d) : []);
+    return poStripCancelled(Array.isArray(d) ? d : (d ? Object.values(d) : []));
   } catch(e) { return []; }
 }
 
@@ -11134,7 +11167,7 @@ async function showPOPopup(lineFilter, opts) {
       var r0 = await fetch(PO_FB_PATH);
       if (r0.ok) {
         var d0 = await r0.json();
-        orders = Array.isArray(d0) ? d0 : (d0 ? Object.values(d0) : []);
+        orders = poStripCancelled(Array.isArray(d0) ? d0 : (d0 ? Object.values(d0) : []));
       }
     } catch (e) {}
     pending = [];

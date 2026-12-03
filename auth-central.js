@@ -190,7 +190,7 @@
       ]
     },
     {
-      key: 'production_order', label: 'ใบสั่งผลิต', group: 'สายการผลิต',
+      key: 'production_order', label: 'ใบสั่งผลิต', group: 'สายการผลิต', poCancelApprovable: true,
       tabs: [
         { id: 'orders', label: 'รายการใบสั่งผลิต' },
         { id: 'create', label: 'สร้างใบสั่งผลิต' }
@@ -282,6 +282,10 @@
   // ไม่มีคีย์นี้ = ไม่ต้องรับทราบ (ดูใบสั่งผลิตผ่านแถบด้านบนได้อย่างเดียว) — ไม่ต้องใส่เลข PIN ในโค้ด
   var POACK_SUFFIX = '_poack';
 
+  // คีย์ boolean permission เสริม — สิทธิ์ "ยกเลิก/หยุดการผลิต" ในหน้าใบสั่งผลิต (เฉพาะระบบที่ poCancelApprovable:true)
+  // เก็บเป็น permissions[key + POCANCEL_SUFFIX] = true — role admin ทำได้อัตโนมัติ ส่วนอื่นต้องถูกติ๊กรายคน
+  var POCANCEL_SUFFIX = '_pocancel';
+
   // คีย์ boolean permission เสริม — สิทธิ์ "แก้ไขรายการรับเข้า" เฉพาะระบบที่ editInApprovable:true (ตอนนี้คือ chem_master)
   // เก็บเป็น permissions[key + EDITIN_SUFFIX] = true — แยกอิสระจากสิทธิ์อื่นๆ ทำงานแบบเดียวกับ NOBILL_SUFFIX/MANUALDOSE_SUFFIX
   // ถ้าไม่มีคีย์นี้ (undefined) = แก้ไขไม่ได้ (ค่า default) — ยกเว้น role เป็น admin ซึ่งแก้ไขได้เสมอ
@@ -334,6 +338,11 @@
   }
 
   // คืนค่า boolean ว่าผู้ใช้นี้ "ต้องรับทราบใบสั่งผลิต" ของระบบนี้หรือไม่ (ติ๊กรายคนเท่านั้น — admin ไม่ได้อัตโนมัติ)
+  function canCancelPO(systemKey, role, perms) {
+    if (role === 'admin') return true;
+    return !!(perms && perms[systemKey + POCANCEL_SUFFIX] === true);
+  }
+
   function needsPoAck(systemKey, role, perms) {
     if (role === 'none') return false;
     return !!(perms && perms[systemKey + POACK_SUFFIX] === true);
@@ -446,6 +455,7 @@
     NOBILL_SUFFIX: NOBILL_SUFFIX,
     MANUALDOSE_SUFFIX: MANUALDOSE_SUFFIX,
     POACK_SUFFIX: POACK_SUFFIX,
+    POCANCEL_SUFFIX: POCANCEL_SUFFIX,
     EDITIN_SUFFIX: EDITIN_SUFFIX,
     STOCKOVERRIDE_SUFFIX: STOCKOVERRIDE_SUFFIX,
     fetchUsers: fetchUsers,
@@ -456,6 +466,7 @@
     canApproveNobill: canApproveNobill,
     canApproveManualDose: canApproveManualDose,
     needsPoAck: needsPoAck,
+    canCancelPO: canCancelPO,
     canApproveEditIn: canApproveEditIn,
     canApproveStockOverride: canApproveStockOverride
   };

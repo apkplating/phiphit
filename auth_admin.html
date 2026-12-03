@@ -491,6 +491,7 @@ function renderTable() {
         nobillButtonHtml(pin, sys.key, role, perms) +
         manualDoseButtonHtml(pin, sys.key, role, perms) +
         poAckButtonHtml(pin, sys.key, role, perms) +
+        poCancelButtonHtml(pin, sys.key, role, perms) +
         stockOverrideButtonHtml(pin, sys.key, role, perms) +
         '</div></td>';
     });
@@ -647,6 +648,24 @@ function poAckButtonHtml(pin, sysKey, role, perms) {
 }
 
 // ══════════════════════════════════════
+//  สิทธิ์ "ยกเลิก/หยุดการผลิต" ในหน้าใบสั่งผลิต — เฉพาะระบบที่ poCancelApprovable:true (production_order)
+// ══════════════════════════════════════
+function poCancelButtonHtml(pin, sysKey, role, perms) {
+  var def = systemDef(sysKey);
+  if (!def || !def.poCancelApprovable) return '';
+  if (role === 'admin') {
+    return '<button class="tabs-btn" disabled title="แอดมินยกเลิกใบสั่งผลิตได้อยู่แล้วในตัว">✅ ยกเลิกใบสั่งได้</button>';
+  }
+  if (role !== 'operator') return '';
+  var key = sysKey + CentralAuth.POCANCEL_SUFFIX;
+  var can = perms[key] === true;
+  return '<label class="tabs-btn' + (can ? ' nobill-on' : '') + '" style="display:flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;" title="ติ๊ก = กดยกเลิก/หยุดการผลิตในหน้าใบสั่งผลิตได้ (ต้องใส่เหตุผล)">' +
+    '<input type="checkbox" style="margin:0;" ' + (can?'checked':'') + ' onchange="onPoCancelToggle(\'' + pin + '\',\'' + sysKey + '\',this.checked)">' +
+    (can ? '✅ ยกเลิกใบสั่งผลิต' : 'ยกเลิกใบสั่งผลิต') +
+  '</label>';
+}
+
+// ══════════════════════════════════════
 //  สิทธิ์ "ข้ามตรวจสอบคงเหลือ" (โหมดแก้ไขสต๊อกเก่า) — เฉพาะระบบที่ stockOverrideApprovable:true (job_master)
 // ══════════════════════════════════════
 // ทำงานแบบเดียวกับ nobillButtonHtml/manualDoseButtonHtml ทุกประการ แต่เป็นสิทธิ์แยกอิสระของตัวเอง
@@ -783,6 +802,17 @@ function onPoAckToggle(pin, sysKey, checked) {
   else delete users[pin].permissions[key];
   renderTable();
   persistUsers((checked ? 'เพิ่ม' : 'ถอน') + 'สิทธิ์ต้องรับทราบใบสั่งผลิต — ' + (users[pin].name || pin) + ' · ' + labelForSystem(sysKey));
+}
+
+// ── สิทธิ์ "ยกเลิก/หยุดการผลิต" ต่อระบบ (เก็บเป็น permissions[sysKey+'_pocancel'] = true/false) ──
+function onPoCancelToggle(pin, sysKey, checked) {
+  if (!users[pin]) users[pin] = { name:'', permissions:{} };
+  if (!users[pin].permissions) users[pin].permissions = {};
+  var key = sysKey + CentralAuth.POCANCEL_SUFFIX;
+  if (checked) users[pin].permissions[key] = true;
+  else delete users[pin].permissions[key];
+  renderTable();
+  persistUsers((checked ? 'เพิ่ม' : 'ถอน') + 'สิทธิ์ยกเลิกใบสั่งผลิต — ' + (users[pin].name || pin) + ' · ' + labelForSystem(sysKey));
 }
 
 // ── สิทธิ์ "ข้ามตรวจสอบคงเหลือ" ต่อระบบ (เก็บเป็น permissions[sysKey+'_stockoverride'] = true/false) ──

@@ -258,6 +258,7 @@ if ('caches' in window) {
             <option value="">— ทุกสถานะ —</option>
             <option value="pending">ยังไม่ครบ</option>
             <option value="done">ครบแล้ว</option>
+            <option value="cancelled">⛔ ยกเลิก</option>
           </select>
         </div>
       </div>
@@ -380,6 +381,8 @@ var blPendingList = []; // รายการรอชุบที่คำน�
 var blStockLoaded = false;
 
 var currentRole = null;
+var currentUserName = '';
+var currentCanCancel = false;   // สิทธิ์ยกเลิก/หยุดการผลิต — admin หรือคนที่ถูกติ๊กในหน้าสิทธิ์ (production_order_pocancel)
 var poAcksByDate = {};  // { 'YYYY-MM-DD': { key: {name, at, count, firstName, firstAt, history, poId, partNo, line} } } — จาก V4/V5/V6 (โหนด po-acks-วันที่)
 var poOrders = [];   // [{id, date, planner, items:[{customer,partNo,partName,line,qty,unit}]}]
 var stagedItems = []; // รายการที่เพิ่มแล้ว รอบันทึก
@@ -415,6 +418,8 @@ function doLogin() {
         perms.production_order;
       if (!hasAccess) { showLoginError('ไม่มีสิทธิ์เข้าระบบนี้'); return; }
       currentRole = (perms.production_order === 'admin' || perms.auth_admin === 'admin') ? 'admin' : 'operator';
+      currentUserName = user.name || '';
+      currentCanCancel = (currentRole === 'admin') || perms['production_order_pocancel'] === true;
       document.getElementById('userName').textContent =
         (currentRole === 'admin' ? '👑 Admin' : '✏️ Operator') + ' · ' + (user.name||'');
       showApp();
@@ -497,6 +502,8 @@ async function loadData() {
   }
 
   try { await loadPoAcks(); } catch(e) {}
+  try { await poFinalizeDays(); } catch(e) { console.warn('po finalize:', e.message); }
+  try { await loadPoResults(); } catch(e) {}
   renderPOList();
   renderBacklogList();
   renderCapacityInfo();
@@ -570,6 +577,7 @@ async function loadActualOutput() {
     try {
       // ── 1. live.json: real-time ระหว่างกะที่กำลังทำงาน ──
       var hasLiveToday = false;
+      var liveDates = {};   // วันที่ของรอบสด (ยังไม่กดบันทึก) — ใช้กันนับซ้ำกับ dayRecords
       var rLive = await fetch(FB_LINES[line] + '/live.json');
       if (rLive.ok) {
         var live = await rLive.json();
@@ -577,15 +585,19 @@ async function loadActualOutput() {
           var liveDate = (live.date || '').slice(0, 10);
           var liveRows = Array.isArray(live.rows) ? live.rows :
                          (live.rows && typeof live.rows === 'object' ? Object.values(live.rows) : []);
-          if (liveDate === today && liveRows.length) {
-            hasLiveToday = true;
+          if (liveRows.length) {
+            hasLiveToday = (liveDate === today);
             liveRows.forEach(function(barrel) {
               var pno = extractPartNo(barrel.partName);
               if (!pno) return;
+              // วันของรอบ = จาก Pro Lot No. (DDMMYYYY) ที่ติดมากับรอบนั้น — รอบที่ยังไม่กดบันทึกแล้วข้ามเที่ยงคืนจะไม่ถูกนับเป็นวันใหม่ผิด
+              var bDate = liveDate, lm = /^(\d{2})(\d{2})(\d{4})$/.exec(String(barrel.lotNo || '').trim());
+              if (lm) bDate = lm[3] + '-' + lm[2] + '-' + lm[1];
+              liveDates[bDate] = true;
               allBarrelData[line].push({
-                date:    liveDate,
+                date:    bDate,
                 time:    barrel.time || '00:00',
-                shiftId: 'live_' + liveDate,
+                shiftId: 'live_' + bDate,
                 partNo:  pno,
                 pcs:     Number(barrel.pcs||0),
                 kg:      Number(barrel.kg||barrel.kgC||0)
@@ -606,7 +618,7 @@ async function loadActualOutput() {
           dayRecords.forEach(function(day, dayIdx) {
             if (!day || !day.date) return;
             // ถ้า live วันนี้มีข้อมูล → ข้าม dayRecord วันนี้ (ป้องกันนับซ้ำ)
-            if (day.date === today && hasLiveToday) return;
+            if (liveDates[day.date]) return;
             var shiftId = String(day.id || (day.date + '_' + dayIdx));
             (day.rows || day.barrels || []).forEach(function(barrel) {
               var pno = extractPartNo(barrel.partName);
@@ -1898,9 +1910,11 @@ function editPO(id) {
   stagedItems = (po.items||[]).map(function(it){
     // รองรับข้อมูลเก่าที่ยังเป็นจิ๊กเดี่ยว (jig/jigPerUnit/jigCount) แปลงเป็น array ใหม่อัตโนมัติ
     var jigsArr = it.jigs || (it.jig ? [{ jig: it.jig, perUnit: it.jigPerUnit||0, count: it.jigCount||0 }] : []);
-    return { customer:it.customer||'', partNo:it.partNo||'', partName:it.partName||'',
+    var _o = { customer:it.customer||'', partNo:it.partNo||'', partName:it.partName||'',
              line:it.line||'B1', qty:it.qty||0, unit:it.unit||'pcs', bill:it.bill||'', backlogId: it.backlogId||null,
              jigs: jigsArr, jigReason: it.jigReason||'', plannedHours: it.plannedHours||0 };
+    if (it.cancelled) _o.cancelled = it.cancelled;   // คงสถานะยกเลิกไว้ ไม่ให้หายตอนแก้ไขใบสั่ง
+    return _o;
   });
   poSourceMode[1] = 'pm'; // ฟอร์มเพิ่มรายการใหม่ระหว่างแก้ไข เริ่มที่โหมด Part Master เสมอ
   renderStagedList();
@@ -1908,6 +1922,134 @@ function editPO(id) {
   var saveBtn = document.getElementById('savePOBtn');
   if (saveBtn) saveBtn.style.display = stagedItems.length ? 'block' : 'none';
   document.getElementById('poFormCard').scrollIntoView({behavior:'smooth'});
+}
+
+
+// ══════════════════════════════════════════════
+//  ผลสรุปใบสั่งผลิต (ถาวรบน NAS: po-results-YYYY-MM-DD) + ยกเลิก/หยุดการผลิต
+//  · V4/V5/V6 กดบันทึกวัน → ปักธง po-dayclosed-วันที่ → หน้านี้สรุปยอดของแต่ละรายการแล้วเก็บ
+//  · วันที่ผ่านไปแล้ว: แสดงค่าที่เก็บไว้ (ไม่คำนวณใหม่) / วันนี้: คำนวณสดและอัปเดตค่าที่เก็บตามบันทึกล่าสุด
+//  · ยกเลิกการผลิต: ติดธง cancelled ที่ใบสั่ง + บันทึกเหตุผลลง po-results ทันที — V4/V5/V6 จะไม่แสดงรายการนี้อีก
+// ══════════════════════════════════════════════
+var poResultsByDate = {};
+var PO_CANCEL_REASONS = [
+  'ลูกค้าเลื่อน/ยกเลิกงาน', 'วัตถุดิบ/ชิ้นงานไม่พร้อม', 'เครื่องจักร/จิ๊ก/น้ำยามีปัญหา',
+  'แผนผลิตเปลี่ยน/สลับงาน', 'สั่งผิด/สั่งซ้ำ', 'คุณภาพมีปัญหา (รอแก้ไข)', 'อื่นๆ (ระบุเอง)'
+];
+function poRKey(po, it) {
+  var s = function(x){ return String(x == null ? '' : x).replace(/[^A-Za-z0-9_-]/g, '_'); };
+  return s(po.id) + '__' + s(it.line) + '__' + s(String(it.partNo || '').toUpperCase());
+}
+async function poFetchNode(name) {
+  try { var r = await fetch(FB_BASE + '/' + name + '.json', { cache: 'no-store' }); if (!r.ok) return null; var d = await r.json(); return (d && typeof d === 'object') ? d : null; } catch(e) { return null; }
+}
+function poBuildResult(po, it, calc, extra) {
+  var ack = null; try { ack = findPoAck(po, it); } catch(e) {}
+  var qty = it.qty || 0, actual = calc.actual || 0;
+  var rec = {
+    poId: po.id, date: po.date, poTimestamp: po.timestamp || '', planner: po.planner || '',
+    line: it.line, partNo: String(it.partNo || '').toUpperCase(), partName: it.partName || '', customer: it.customer || '',
+    qty: qty, unit: it.unit || 'pcs', actual: Math.round(actual * 100) / 100,
+    pct: qty ? Math.round(actual / qty * 1000) / 10 : 0, complete: qty ? actual >= qty : false,
+    plannedHours: it.plannedHours || 0,
+    ackFirstName: ack ? (ack.firstName || ack.name || '') : '', ackFirstAt: ack ? (ack.firstAt || ack.at || 0) : 0, ackCount: ack ? (ack.count || 1) : 0,
+    snapAt: Date.now()
+  };
+  for (var k in (extra || {})) rec[k] = extra[k];
+  return rec;
+}
+async function poPatchResults(date, patch) {
+  try {
+    var r = await fetch(FB_BASE + '/po-results-' + date + '.json', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+    if (r.ok) { poResultsByDate[date] = poResultsByDate[date] || {}; for (var k in patch) poResultsByDate[date][k] = patch[k]; }
+    return r.ok;
+  } catch(e) { return false; }
+}
+// สรุปยอดรายการที่ V4/V5/V6 ปิดวันแล้ว เก็บลง NAS (ทำซ้ำได้ ไม่ซ้ำซ้อน)
+async function poFinalizeDays() {
+  var today = isoDate(new Date()), dates = [];
+  poOrders.forEach(function(po){ if (po.date && po.date <= today && dates.indexOf(po.date) < 0 && dates.length < 14) dates.push(po.date); });
+  for (var di = 0; di < dates.length; di++) {
+    var date = dates[di];
+    var marker = await poFetchNode('po-dayclosed-' + date);
+    if (!marker) continue;
+    var resMap = (await poFetchNode('po-results-' + date)) || {};
+    poResultsByDate[date] = resMap;
+    var patch = {};
+    poOrders.forEach(function(po) {
+      if (po.date !== date) return;
+      (po.items || []).forEach(function(it) {
+        if (it.cancelled || !it.qty) return;
+        var mk = it.line === 'ALL' ? marker[Object.keys(marker)[0]] : marker[it.line];
+        if (!mk) return;
+        var key = poRKey(po, it), ex = resMap[key];
+        if (ex && date < today) return;   // วันที่ผ่านไปแล้ว และมีค่าที่เก็บไว้ = ล็อก ไม่คำนวณใหม่
+        var calc = calcActual(it.line, it.partNo, po.timestamp || (po.date ? po.date + ' 00:00' : ''), it.unit, it.qty, po.date);
+        var rec = poBuildResult(po, it, calc, { status: 'closed', closedAt: mk.closedAt || 0, closedBy: mk.by || '' });
+        if (ex && ex.status === 'closed' && ex.actual === rec.actual && ex.closedAt === rec.closedAt) return;
+        patch[key] = rec;
+      });
+    });
+    if (Object.keys(patch).length) await poPatchResults(date, patch);
+  }
+}
+async function loadPoResults() {
+  var dates = [];
+  var allChecked = (document.getElementById('filterDateAll')||{}).checked;
+  var dv = (document.getElementById('filterDateValue')||{}).value || '';
+  if (allChecked) { poOrders.forEach(function(po){ if (po.date && dates.indexOf(po.date) < 0 && dates.length < 14) dates.push(po.date); }); }
+  else dates.push(dv || isoDate(new Date()));
+  await Promise.all(dates.map(async function(dt) { var d = await poFetchNode('po-results-' + dt); if (d) poResultsByDate[dt] = d; }));
+}
+function poFindResult(po, it) { var m = poResultsByDate[po.date]; return m ? m[poRKey(po, it)] : null; }
+
+// ── ยกเลิก/หยุดการผลิต ──
+var _poCancelTarget = null;
+function poCancelOpen(poId, partNo, line) {
+  if (!currentCanCancel) { alert('ไม่มีสิทธิ์ยกเลิกใบสั่งผลิต (ให้ผู้ดูแลกำหนดในหน้าสิทธิ์)'); return; }
+  _poCancelTarget = { poId: poId, partNo: partNo, line: line };
+  var old = document.getElementById('poCancelOverlay'); if (old) old.remove();
+  var ov = document.createElement('div'); ov.id = 'poCancelOverlay';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,32,68,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  ov.innerHTML = '<div style="background:#fff;border-radius:14px;width:100%;max-width:420px;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.35);">' +
+    '<div style="font-size:15px;font-weight:800;color:#b91c1c;">⛔ ยกเลิก/หยุดการผลิต</div>' +
+    '<div style="font-size:12px;color:#475569;margin:4px 0 10px;">' + esc(partNo) + ' · ' + esc(line) + ' — หน้าไลน์ V4/V5/V6 จะไม่แสดงรายการนี้อีก ข้อมูลเก็บลง NAS พร้อมเหตุผล</div>' +
+    '<label style="font-size:11px;font-weight:700;">เหตุผล</label>' +
+    '<select id="poCancelReason" style="width:100%;padding:9px;border:1.5px solid #cbd5e1;border-radius:9px;margin:3px 0 8px;font-family:inherit;">' +
+      '<option value="">— เลือกเหตุผล —</option>' + PO_CANCEL_REASONS.map(function(r){ return '<option>' + esc(r) + '</option>'; }).join('') + '</select>' +
+    '<label style="font-size:11px;font-weight:700;">รายละเอียดเพิ่มเติม <span style="font-weight:400;color:#94a3b8;">(จำเป็นถ้าเลือก "อื่นๆ")</span></label>' +
+    '<textarea id="poCancelDetail" rows="2" style="width:100%;padding:9px;border:1.5px solid #cbd5e1;border-radius:9px;margin-top:3px;font-family:inherit;box-sizing:border-box;"></textarea>' +
+    '<div id="poCancelErr" style="display:none;color:#dc2626;font-size:11px;margin-top:4px;"></div>' +
+    '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">' +
+      '<button class="btn btn-outline" onclick="document.getElementById(\'poCancelOverlay\').remove()">ไม่ยกเลิก</button>' +
+      '<button id="poCancelBtn" class="btn" style="background:#dc2626;color:#fff;" onclick="poCancelConfirm()">ยืนยันยกเลิก</button></div></div>';
+  document.body.appendChild(ov);
+}
+async function poCancelConfirm() {
+  var t = _poCancelTarget; if (!t) return;
+  var reason = (document.getElementById('poCancelReason') || {}).value || '';
+  var detail = ((document.getElementById('poCancelDetail') || {}).value || '').trim();
+  var err = document.getElementById('poCancelErr');
+  if (!reason) { err.textContent = 'กรุณาเลือกเหตุผล'; err.style.display = 'block'; return; }
+  if (/^อื่นๆ/.test(reason) && !detail) { err.textContent = 'เลือก "อื่นๆ" ต้องระบุรายละเอียด'; err.style.display = 'block'; return; }
+  var btn = document.getElementById('poCancelBtn'); if (btn) { btn.disabled = true; btn.textContent = 'กำลังบันทึก...'; }
+  // ดึงใบสั่งล่าสุดจาก NAS ก่อนแก้ (กันทับการแก้ไขของคนอื่น)
+  try { var r = await fetch(PO_PATH, { cache: 'no-store' }); var d = await r.json(); var fresh = Array.isArray(d) ? d : (d ? Object.values(d) : []); if (fresh.length) poOrders = fresh; } catch(e) {}
+  var po = poOrders.find(function(o){ return String(o.id) === String(t.poId); });
+  if (!po) { err.textContent = 'ไม่พบใบสั่งนี้แล้ว (อาจถูกลบ)'; err.style.display = 'block'; if (btn) { btn.disabled = false; btn.textContent = 'ยืนยันยกเลิก'; } return; }
+  var it = (po.items || []).find(function(x){ return String(x.partNo||'').toUpperCase() === String(t.partNo||'').toUpperCase() && x.line === t.line; });
+  if (!it) { err.textContent = 'ไม่พบรายการนี้ในใบสั่ง'; err.style.display = 'block'; if (btn) { btn.disabled = false; btn.textContent = 'ยืนยันยกเลิก'; } return; }
+  var calc = calcActual(it.line, it.partNo, po.timestamp || (po.date ? po.date + ' 00:00' : ''), it.unit, it.qty, po.date);
+  var now = Date.now();
+  var info = { reason: reason, detail: detail, by: currentUserName || '', at: now, atStr: isoDate(new Date(now)) + ' ' + poAckHM(now), actualAtCancel: Math.round((calc.actual||0)*100)/100 };
+  it.cancelled = info;
+  var rec = poBuildResult(po, it, calc, { status: 'cancelled', cancelReason: reason, cancelDetail: detail, cancelledBy: info.by, cancelledAt: now, closedAt: 0 });
+  await savePOToFB();
+  var ok = await poPatchResults(po.date, (function(){ var o = {}; o[poRKey(po, it)] = rec; return o; })());
+  var ov = document.getElementById('poCancelOverlay'); if (ov) ov.remove();
+  _poCancelTarget = null;
+  showToast('toast-po', ok ? '⛔ ยกเลิกรายการแล้ว และบันทึกลง NAS แล้ว' : '⛔ ยกเลิกแล้ว แต่บันทึกผลสรุปลง NAS ไม่สำเร็จ (ใบสั่งถูกอัปเดตแล้ว)', ok ? 'ok' : 'err');
+  renderPOList();
 }
 
 async function deletePO(id) {
@@ -1942,11 +2084,16 @@ function renderPOList() {
       if (filterLine && it.line !== filterLine && it.line !== 'ALL') return;
       var calcRes = calcActual(it.line, it.partNo, po.timestamp || (po.date ? po.date + ' 00:00' : ''), it.unit, it.qty, po.date);
       var actual = calcRes.actual;
+      var frozen = null;
+      var _res = poFindResult(po, it);
+      if (!it.cancelled && _res && _res.status === 'closed' && po.date < isoDate(new Date())) { frozen = _res; actual = _res.actual; }   // ผ่านวันแล้ว + สรุปแล้ว = ใช้ค่าที่เก็บไว้
+      if (it.cancelled && typeof it.cancelled.actualAtCancel === 'number') actual = it.cancelled.actualAtCancel;
       var pct    = it.qty ? Math.min(100, Math.round(actual / it.qty * 100)) : 0;
-      var status = actual >= it.qty ? 'done' : 'pending';
-      if (filterStatus === 'pending' && status !== 'pending') return;
-      if (filterStatus === 'done'    && status !== 'done')    return;
-      rows.push({ po, it, actual, pct, status, missingWeight: calcRes.missingWeight });
+      var status = it.cancelled ? 'cancelled' : (actual >= it.qty ? 'done' : 'pending');
+      if (filterStatus === 'pending'   && status !== 'pending')   return;
+      if (filterStatus === 'done'      && status !== 'done')      return;
+      if (filterStatus === 'cancelled' && status !== 'cancelled') return;
+      rows.push({ po, it, actual, pct, status, frozen, missingWeight: calcRes.missingWeight });
     });
   });
 
@@ -1958,9 +2105,11 @@ function renderPOList() {
   body.innerHTML = rows.map(function(r) {
     var lineBadge = {B1:'badge-b1',B2:'badge-b2',R1:'badge-r1',ALL:'badge-all'}[r.it.line]||'badge-b1';
     var barColor  = r.status === 'done' ? '#16a34a' : r.pct >= 70 ? '#d97706' : '#3b82f6';
-    var statusTag = r.status === 'done'
-      ? '<span class="tag-done">✓ ครบแล้ว</span>'
-      : '<span class="tag-pending">⏳ ' + r.pct + '%</span>';
+    var statusTag = r.status === 'cancelled'
+      ? '<span style="background:#fee2e2;color:#b91c1c;border-radius:99px;padding:3px 9px;font-size:11px;font-weight:700;">⛔ ยกเลิก ' + r.pct + '%</span>'
+      : r.status === 'done'
+      ? '<span class="tag-done">✓ ครบแล้ว</span>' + (r.frozen ? '<div style="font-size:9px;color:#64748b;margin-top:2px;" title="สรุปเมื่อ ' + esc(poAckHM(r.frozen.snapAt)) + ' · ปิดวันโดย ' + esc(r.frozen.closedBy||'') + '">🔒 สรุปแล้ว</div>' : '')
+      : '<span class="tag-pending">⏳ ' + r.pct + '%</span>' + (r.frozen ? '<div style="font-size:9px;color:#64748b;margin-top:2px;" title="สรุปเมื่อ ' + esc(poAckHM(r.frozen.snapAt)) + ' · ปิดวันโดย ' + esc(r.frozen.closedBy||'') + '">🔒 สรุปแล้ว</div>' : '');
     var canEdit = currentRole === 'admin' || currentRole === 'operator';
     var fmt = function(n){ return n.toLocaleString(undefined, {maximumFractionDigits:2}); };
     var weightWarn = r.missingWeight
@@ -1975,7 +2124,10 @@ function renderPOList() {
       : '';
     var ackInfo = '';
     var ack = findPoAck(r.po, r.it);
-    if (ack) {
+    if (r.it.cancelled) {
+      var cx = r.it.cancelled;
+      ackInfo = '<div style="font-size:10px;color:#b91c1c;margin-top:3px;font-weight:600;">⛔ ยกเลิกโดย ' + esc(cx.by||'-') + ' ' + esc(cx.atStr||'') + '<br>เหตุผล: ' + esc(cx.reason||'') + (cx.detail ? ' — ' + esc(cx.detail) : '') + '</div>';
+    } else if (ack) {
       var hist = (Array.isArray(ack.history) ? ack.history : []).map(function(h){
         return poAckHM(h.at) + ' ' + (h.name||'') + (h.type==='remind' ? ' (เตือนซ้ำ)' : h.type==='new' ? ' (ใบใหม่/แก้ไข)' : '');
       }).join('\n');
@@ -1984,7 +2136,7 @@ function renderPOList() {
     } else if (r.status !== 'done' && r.po.date === isoDate(new Date())) {
       ackInfo = '<div style="font-size:9px;color:var(--red);margin-top:2px;">⏳ ยังไม่มีผู้รับทราบ</div>';
     }
-    return '<tr>' +
+    return '<tr' + (r.status === 'cancelled' ? ' style="opacity:.62;background:#fef2f2;"' : '') + '>' +
       '<td style="white-space:nowrap;font-size:11px;">' + esc(r.po.timestamp || r.po.date) + '</td>' +
       '<td>' + esc(r.it.customer) + '</td>' +
       '<td style="font-family:\'IBM Plex Mono\',monospace;font-size:11px;">' + esc(r.it.partNo) +
@@ -1999,6 +2151,7 @@ function renderPOList() {
       '<td style="text-align:center;">' + statusTag + '</td>' +
       '<td style="white-space:nowrap;">' +
         (canEdit ? '<button class="btn btn-outline btn-sm" onclick="editPO('+r.po.id+')" style="margin-right:4px;">✏️</button>' : '') +
+        (currentCanCancel && r.status !== 'cancelled' ? '<button class="btn btn-sm" title="ยกเลิก/หยุดการผลิต" style="background:#f59e0b;color:#fff;margin-right:4px;" onclick="poCancelOpen('+r.po.id+',\''+esc(r.it.partNo)+'\',\''+esc(r.it.line)+'\')">⛔</button>' : '') +
         (currentRole==='admin' ? '<button class="btn btn-sm" style="background:var(--red);color:#fff;" onclick="deletePO('+r.po.id+')">🗑️</button>' : '') +
       '</td>' +
     '</tr>';
@@ -2018,6 +2171,7 @@ window.fetchProductionOrders = async function(lineFilter) {
     var result = [];
     orders.forEach(function(po) {
       (po.items||[]).forEach(function(it) {
+        if (it.cancelled) return;   // ยกเลิกแล้ว ไม่ส่งให้หน้าไลน์
         if (lineFilter && it.line !== lineFilter && it.line !== 'ALL') return;
         var jigsArr = it.jigs || (it.jig ? [{ jig: it.jig, perUnit: it.jigPerUnit||0, count: it.jigCount||0 }] : []);
         result.push({
