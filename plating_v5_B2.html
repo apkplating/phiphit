@@ -10924,7 +10924,12 @@ function _buildItems(orders, liveRows, lineFilter) {
 function poMarkDayClosed(rec, line) {
   try {
     var q = JSON.parse(localStorage.getItem('po_dayclosed_pending') || '[]');
-    q.push({ date: rec.date, line: line, by: rec.recorder || '', rounds: rec.barrels || (rec.rows || []).length || 0, closedAt: Date.now() });
+    // วันที่ที่ปิด = วันของรายงาน + วันตาม Pro Lot No. ของรอบในรายงาน (กะข้ามเที่ยงคืน)
+    var ds = {}; ds[rec.date] = true;
+    (rec.rows || rec.barrels || []).forEach(function(b) { var m = /^(\d{2})(\d{2})(\d{4})$/.exec(String(b && b.lotNo || '').trim()); if (m) ds[m[3] + '-' + m[2] + '-' + m[1]] = true; });
+    Object.keys(ds).forEach(function(d) {
+      q.push({ date: d, line: line, by: rec.recorder || '', rounds: rec.barrels || (rec.rows || []).length || 0, closedAt: Date.now() });
+    });
     localStorage.setItem('po_dayclosed_pending', JSON.stringify(q.slice(-20)));
   } catch (e) {}
   poFlushDayClosed();
