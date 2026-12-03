@@ -1621,6 +1621,75 @@ var selTypeVal   = 'N';
 var selColorVal  = 'B';
 
 // Pro Lot No. รูปแบบ DDMMYYYY ของวันนี้เรียงติดกัน (เช่น 29092026) — ใช้ Date ของเครื่อง ไม่ใช่ UTC
+
+// ══ Pro Lot No. = วันที่ของ "รอบแรกที่ยังไม่บันทึกวัน" ══
+// เลขเปลี่ยนหลังกดบันทึกวันเท่านั้น (ไม่เปลี่ยนที่เที่ยงคืน): กะที่ชุบข้ามคืนใช้เลขเดิมต่อ · บันทึกวันเดียวกัน 2 ครั้งได้เลขซ้ำกัน
+// วันที่ของรายงาน = วันตาม Pro Lot (ไม่ใช่วันที่กดบันทึก)
+function proLotToIso(lot) { var m = /^(\d{2})(\d{2})(\d{4})$/.exec(String(lot || '').trim()); return m ? (m[3] + '-' + m[2] + '-' + m[1]) : ''; }
+function proLotWorkDate() {
+  var best = '';
+  (todayBarrels || []).forEach(function(b) { var d = proLotToIso(b && b.lotNo); if (d && (!best || d < best)) best = d; });
+  return best || isoDate(new Date());
+}
+function proLotSync(silent) {
+  try {
+    var wd = proLotWorkDate(), today = isoDate(new Date());
+    var lot = wd.slice(8, 10) + wd.slice(5, 7) + wd.slice(0, 4);
+    var el = document.getElementById('lotNo'), old = el ? el.value : '';
+    if (el && el.value !== lot) el.value = lot;
+    var hl = document.getElementById('hdrLot'); if (hl) hl.textContent = lot;
+    var bl = document.getElementById('bLotNo'); if (bl && (!bl.value || bl.value === old)) { bl.value = lot; bl.style.borderColor = 'var(--border)'; bl.style.background = ''; }
+    var changed = (window._plWork !== wd);
+    if (changed) {
+      window._plWork = wd;
+      var rd = document.getElementById('repDate'); if (rd) rd.value = wd;
+    }
+    var hd = document.getElementById('hdrDate');
+    if (hd) {
+      var dt = new Date(wd + 'T00:00:00');
+      hd.textContent = dt.toLocaleDateString('th-TH', {weekday:'long',year:'numeric',month:'long',day:'numeric'}) +
+        (wd < today ? '  ⚠️ ยังมีรอบค้างของวันนี้ที่ยังไม่บันทึกวัน — Pro Lot ' + lot : '');
+    }
+    if (changed && !silent && old && old !== lot) { try { showToast('entry', '📅 Pro Lot No. = ' + lot + ' (ตามรอบแรกที่ยังไม่บันทึก)', 'ok'); } catch (e) {} }
+    if (changed && old && old !== lot) { try { livePush(); } catch (e) {} }
+  } catch (e) {}
+}
+
+// แยกรายงานที่ปนหลายวัน (บันทึกข้ามเที่ยงคืนครั้งเดียว) ออกเป็นรายงานแยกตาม Pro Lot ของแต่ละรอบ — ไม่ลบข้อมูล
+function proLotDistinct(r) { var m = {}; ((r && r.rows) || []).forEach(function(b){ m[proLotToIso(b && b.lotNo) || (r && r.date) || ''] = 1; }); return Object.keys(m).length; }
+function splitDayByLot(id) {
+  if (!NasSync.canEdit()) return;
+  var dr = dayRecords.find(function(r){ return r.id === id; });
+  if (!dr || !dr.rows) return;
+  var groups = {};
+  dr.rows.forEach(function(b) { var d = proLotToIso(b && b.lotNo) || dr.date; (groups[d] = groups[d] || []).push(b); });
+  var dates = Object.keys(groups).sort();
+  if (dates.length < 2) { alert('รายงานนี้มี Pro Lot เดียว ไม่ต้องแยก'); return; }
+  var msg = 'แยกรายงานวันที่ ' + dr.date + ' เป็น ' + dates.length + ' รายงานตาม Pro Lot ของแต่ละรอบ?\n\n' +
+    dates.map(function(d){ return '• ' + d + ' : ' + groups[d].length + ' รอบ'; }).join('\n') +
+    '\n\n(ไม่ลบรอบใดๆ · ค่า AH ของวันยังอยู่ที่รายงานเดิม)';
+  if (!confirm(msg)) return;
+  var keepDate = groups[dr.date] ? dr.date : dates[dates.length - 1];
+  var n = 0;
+  dates.forEach(function(d) {
+    if (d === keepDate) return;
+    var nr = JSON.parse(JSON.stringify(dr));
+    nr.id = Date.now() + (++n);
+    nr.date = d; nr.lotNo = d.slice(8, 10) + d.slice(5, 7) + d.slice(0, 4);
+    nr.rows = groups[d]; nr.ah = 0; nr.ahB2 = 0; nr.splitFrom = dr.id; delete nr.deletedRounds;
+    recalcDayRecordSummary(nr);
+    dayRecords.push(nr);
+  });
+  dr.rows = groups[keepDate]; dr.date = keepDate; dr.lotNo = keepDate.slice(8, 10) + keepDate.slice(5, 7) + keepDate.slice(0, 4);
+  dr.splitNote = 'แยกรอบตาม Pro Lot เมื่อ ' + new Date().toISOString();
+  recalcDayRecordSummary(dr);
+  dayRecords.sort(function(a, b){ return String(b.date).localeCompare(String(a.date)) || (b.id - a.id); });
+  try { localStorage.setItem('r1_dayRecords', JSON.stringify(pruneForLocalStorage(dayRecords))); } catch (e) {}
+  renderHistory();
+  showToast('hist', '✂️ แยกรายงานแล้ว — กำลัง sync...', 'ok');
+  Promise.resolve(fbSave()).then(function(ok){ showToast('hist', ok ? '✅ แยกรายงานและ sync แล้ว' : '⚠️ แยกแล้วแต่ยังไม่ขึ้น NAS — บันทึกไว้ในเครื่องนี้ก่อน', ok ? 'ok' : 'err'); setTimeout(function(){ try { _refreshWipAfterChange(); } catch (e) {} }, 800); }).catch(function(){});
+}
+
 function todayDDMMYYYY() {
   var d = new Date();
   var dd = String(d.getDate()).padStart(2,'0');
@@ -1668,27 +1737,9 @@ function init() {
   document.getElementById('hdrLot').textContent = todayLot;
   var _blInit = document.getElementById('bLotNo');
   if (_blInit && !_blInit.value) { _blInit.value = todayLot; _blInit.style.borderColor='var(--border)'; _blInit.style.background=''; }
-  // ── ข้ามเที่ยงคืนโดยไม่รีโหลดหน้า (แท็บเล็ตเปิดค้างข้ามวัน): ขึ้นวันที่/Pro Lot ใหม่ให้อัตโนมัติ ไม่งั้นรอบของวันใหม่ถูกบันทึกเป็น Pro Lot ของเมื่อวาน ──
-  (function(){
-    var _rollDay = isoDate(new Date());
-    setInterval(function(){
-      var nd = isoDate(new Date());
-      if (nd === _rollDay) return;
-      if (todayBarrels.length) {
-        if (!window._rollWarned) { window._rollWarned = true; showToast('entry','⚠️ ข้ามวันแล้ว แต่ยังมีรอบของเมื่อวานที่ยังไม่บันทึกวัน — บันทึกวันก่อน ระบบจะขึ้นวัน/Pro Lot ใหม่ให้เอง','err'); }
-        return;
-      }
-      _rollDay = nd; window._rollWarned = false;
-      var d2 = new Date(), lot2 = todayDDMMYYYY(), el = document.getElementById('lotNo'), old = el ? el.value : '';
-      if (el) el.value = lot2;
-      var hl = document.getElementById('hdrLot'); if (hl) hl.textContent = lot2;
-      var hd = document.getElementById('hdrDate'); if (hd) hd.textContent = d2.toLocaleDateString('th-TH', {weekday:'long',year:'numeric',month:'long',day:'numeric'});
-      var rd = document.getElementById('repDate'); if (rd) rd.value = nd;
-      var bl = document.getElementById('bLotNo'); if (bl && (!bl.value || bl.value === old)) bl.value = lot2;
-      showToast('entry','📅 ขึ้นวันใหม่ — เปลี่ยน Pro Lot เป็น '+lot2+' ให้อัตโนมัติ','ok');
-      try { livePush(); } catch(e){}
-    }, 30000);
-  })();
+  // Pro Lot No./วันที่รายงาน: ตามรอบแรกที่ยังไม่บันทึกวัน (ไม่เปลี่ยนที่เที่ยงคืน) — ดู proLotSync()
+  proLotSync(true);
+  setInterval(function(){ proLotSync(); }, 30000);
 
   renderBarrels();
   renderSummary();
@@ -2022,6 +2073,7 @@ setInterval(function(){ try{ chemStripRender(); }catch(e){} }, 20000);
 setTimeout(function(){ try{ chemStripRender(); if (typeof qaFbLoadProcesses==='function') Promise.resolve(qaFbLoadProcesses()).then(function(){ chemStripRender(); }); if (typeof qaFbLoadRecords==='function') Promise.resolve(qaFbLoadRecords()).then(function(){ chemStripRender(); }); }catch(e){} }, 2000);
 
 async function addBarrel() {
+  try { proLotSync(true); } catch(e){}
   if (!mcGateApply()) {
     showToast('entry','🔒 ต้องตรวจเครื่องจักร/อุปกรณ์วันนี้ให้ครบก่อน จึงจะเพิ่มรอบได้ / 🔒 ယနေ့ စက်ကိရိယာ စစ်ဆေးမှု အရင်ပြီးမှ အပတ်ထည့်နိုင်မည်','err');
     return;
@@ -2377,6 +2429,7 @@ function _commitBarrelRow(time, barrel, kg, pcs, lotNo, jobId, approverInfo, spl
 }
 
 function delBarrel(id) {
+  setTimeout(function(){ try { proLotSync(true); } catch(e){} }, 400);
   if (!NasSync.canEdit()) return;
   var deleted = todayBarrels.find(function(r){ return r.id === id; });
   todayBarrels = todayBarrels.filter(function(r){ return r.id !== id; });
@@ -2572,6 +2625,7 @@ function persist(rec) {
   try { poMarkDayClosed(rec, 'R1'); } catch(e){}
   try { localStorage.setItem('r1_dayRecords', JSON.stringify(pruneForLocalStorage(dayRecords))); } catch(e){}
   todayBarrels = [];
+  try { proLotSync(true); } catch(e){}
   var _clearedAt = new Date().toISOString();
   try { localStorage.setItem('r1_todayBarrels', '[]'); } catch(e){}
   try { localStorage.setItem('r1_todayBarrelsClearedAt', _clearedAt); } catch(e){}
@@ -2860,7 +2914,7 @@ function renderHistory() {
       '<td class="amber">' + fmt(r.reworkKg) + '</td>' +
       '<td class="' + rc + '">' + r.ratio + '%</td>' +
       '<td class="grp" style="color:#5b21b6;">' + (r.ah||0).toLocaleString() + '</td>' +
-      '<td><button class="td-del-btn" onclick="event.stopPropagation();delDay('+r.id+')">✕</button></td>' +
+      '<td>' + (proLotDistinct(r) > 1 ? '<button class="td-del-btn" title="แยกรอบตาม Pro Lot เป็นรายงานแยกวัน" style="color:#7c3aed;" onclick="event.stopPropagation();splitDayByLot('+r.id+')">✂️</button>' : '') + '<button class="td-del-btn" onclick="event.stopPropagation();delDay('+r.id+')">✕</button></td>' +
     '</tr>';
 
     var detRows = (r.rows||[]).map(function(b,i) {
@@ -4608,7 +4662,7 @@ async function fbPushLive() {
   var lotNo    = (document.getElementById('lotNo')||{}).value || '–';
   var liveData = {
     updatedAt: now.toISOString(),
-    date: isoDate(now),
+    date: (document.getElementById('repDate') && document.getElementById('repDate').value) || isoDate(now),
     recorder: recorder,
     lotNo: lotNo,
     totalKg: s.totalKg, newKg: s.newKg, reworkKg: s.reworkKg,
