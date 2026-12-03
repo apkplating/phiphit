@@ -389,6 +389,7 @@ var stagedItems = []; // รายการที่เพิ่มแล้ว 
 var editingId = null;
 var poRowCount = 0;
 var actualOutput = {}; // {partNo: {pcs, kg}} — legacy, ไม่ใช้แล้ว
+var actualDiag = {};   // ผลการอ่านข้อมูลผลิตจริงของแต่ละสาย (ใช้ปุ่ม 🔍 ตรวจยอด)
 var allBarrelData = {}; // {line: [{date, partNo, pcs, kg}]} — แยกตามวันเพื่อกรอง PO date
 var backlogItems = []; // [{id, createdAt, customer, partNo, partName, line, qty, unit, status}]
 var autoMeta = { lastAutoRun: {} }; // {lastAutoRun: {B1:'YYYY-MM-DD', B2:'...', R1:'...'}}
@@ -572,19 +573,23 @@ async function loadActualOutput() {
   var pathMap = { B1: '/plating-b1.json', B2: '/plating-b2.json', R1: '/plating-r1.json' };
   var today = isoDate(new Date());
 
+  actualDiag = {};
   for (var line in FB_LINES) {
     allBarrelData[line] = [];
+    actualDiag[line] = { live: { ok: null, date: '', rows: 0 }, day: { ok: null, records: 0, dates: [], rows: 0, err: '' } };
     try {
       // ── 1. live.json: real-time ระหว่างกะที่กำลังทำงาน ──
       var hasLiveToday = false;
       var liveDates = {};   // วันที่ของรอบสด (ยังไม่กดบันทึก) — ใช้กันนับซ้ำกับ dayRecords
       var rLive = await fetch(FB_LINES[line] + '/live.json');
+      actualDiag[line].live.ok = rLive.ok;
       if (rLive.ok) {
         var live = await rLive.json();
         if (live) {
           var liveDate = (live.date || '').slice(0, 10);
           var liveRows = Array.isArray(live.rows) ? live.rows :
                          (live.rows && typeof live.rows === 'object' ? Object.values(live.rows) : []);
+          actualDiag[line].live.date = liveDate; actualDiag[line].live.rows = liveRows.length;
           if (liveRows.length) {
             hasLiveToday = (liveDate === today);
             liveRows.forEach(function(barrel) {
@@ -611,10 +616,13 @@ async function loadActualOutput() {
       // วันก่อนหน้า: นับเสมอ (PO ข้ามวัน)
       // วันนี้: นับเมื่อ live ว่าง (= กดบันทึกสรุปวันนี้แล้ว live clear)
       var rDay = await fetch(FB_LINES[line] + (pathMap[line] || '/plating-b1.json'));
+      actualDiag[line].day.ok = rDay.ok;
       if (rDay.ok) {
         var data = await rDay.json();
         if (data) {
-          var dayRecords = Array.isArray(data.dayRecords) ? data.dayRecords : [];
+          var dayRecords = Array.isArray(data.dayRecords) ? data.dayRecords : (data.dayRecords && typeof data.dayRecords === 'object' ? Object.values(data.dayRecords) : []);
+          actualDiag[line].day.records = dayRecords.length;
+          actualDiag[line].day.dates = dayRecords.slice(0, 6).map(function(d){ return d && d.date ? (d.date + ' (' + ((d.rows || d.barrels || []).length) + ' รอบ)') : '?'; });
           dayRecords.forEach(function(day, dayIdx) {
             if (!day || !day.date) return;
             // ถ้า live วันนี้มีข้อมูล → ข้าม dayRecord วันนี้ (ป้องกันนับซ้ำ)
@@ -638,7 +646,7 @@ async function loadActualOutput() {
           });
         }
       }
-    } catch(e) {}
+    } catch(e) { actualDiag[line].day.err = String(e && e.message || e); }
   }
 }
 
@@ -2060,6 +2068,41 @@ async function poCancelConfirm() {
   renderPOList();
 }
 
+
+// ── ปุ่ม 🔍 ตรวจยอด: แสดงว่าระบบอ่านข้อมูลผลิตจริงของรายการนี้ได้อย่างไร (ไว้ไล่สาเหตุเมื่อยอดเป็น 0) ──
+function poDiag(poId, partNo, line) {
+  var po = poOrders.find(function(o){ return String(o.id) === String(poId); });
+  if (!po) return;
+  var pno = String(partNo || '').toUpperCase();
+  var ts = po.timestamp || (po.date ? po.date + ' 00:00' : '');
+  var lines = line === 'ALL' ? Object.keys(allBarrelData) : [line];
+  var h = '<div style="font-size:12px;line-height:1.6;">';
+  h += '<b>' + esc(pno) + ' · ' + esc(line) + '</b><br>ใบสั่ง: ' + esc(po.date) + ' · เวลาสั่ง ' + esc(ts) + '<br><br>';
+  lines.forEach(function(ln) {
+    var dg = actualDiag[ln] || {};
+    h += '<b>สาย ' + esc(ln) + '</b><br>';
+    h += '• live: ' + (dg.live ? (dg.live.ok ? 'อ่านได้' : 'อ่านไม่ได้') + ' · วันที่ ' + esc(dg.live.date || '-') + ' · ' + dg.live.rows + ' รอบ' : '-') + '<br>';
+    h += '• ประวัติรายวัน (dayRecords): ' + (dg.day ? (dg.day.ok ? 'อ่านได้' : 'อ่านไม่ได้') + ' · ' + dg.day.records + ' รายงาน' + (dg.day.err ? ' · ผิดพลาด: ' + esc(dg.day.err) : '') : '-') + '<br>';
+    if (dg.day && dg.day.dates && dg.day.dates.length) h += '&nbsp;&nbsp;ล่าสุด: ' + dg.day.dates.map(esc).join(', ') + '<br>';
+    var mine = (allBarrelData[ln] || []).filter(function(b){ return b.partNo === pno; });
+    var byDate = {};
+    mine.forEach(function(b){ var k = b.date; byDate[k] = byDate[k] || { n: 0, pcs: 0, after: 0, afterPcs: 0 }; byDate[k].n++; byDate[k].pcs += Number(b.pcs || 0);
+      if (!ts || ((b.date || '') + ' ' + (b.time || '00:00')) >= ts) { byDate[k].after++; byDate[k].afterPcs += Number(b.pcs || 0); } });
+    var ks = Object.keys(byDate).sort().reverse().slice(0, 6);
+    h += '• รอบของ ' + esc(pno) + ' ที่อ่านได้ (' + mine.length + ' รอบ): ' + (ks.length ? '' : 'ไม่มีเลย') + '<br>';
+    ks.forEach(function(k){ var x = byDate[k]; h += '&nbsp;&nbsp;' + esc(k) + (k === po.date ? ' ◀ วันเดียวกับใบสั่ง' : '') + ' : ' + x.n + ' รอบ / ' + x.pcs + ' ชิ้น · หลังเวลาสั่ง ' + x.after + ' รอบ / ' + x.afterPcs + ' ชิ้น<br>'; });
+    h += '<br>';
+  });
+  h += '</div>';
+  var old = document.getElementById('poDiagOverlay'); if (old) old.remove();
+  var ov = document.createElement('div'); ov.id = 'poDiagOverlay';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,32,68,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  ov.innerHTML = '<div style="background:#fff;border-radius:14px;width:100%;max-width:520px;max-height:85vh;overflow:auto;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,.35);">' +
+    '<div style="font-size:14px;font-weight:800;margin-bottom:8px;">🔍 ตรวจที่มาของยอดผลิตจริง</div>' + h +
+    '<div style="text-align:right;"><button class="btn btn-outline" onclick="document.getElementById(\'poDiagOverlay\').remove()">ปิด</button></div></div>';
+  document.body.appendChild(ov);
+}
+
 async function deletePO(id) {
   if (!confirm('ลบใบสั่งผลิตนี้?')) return;
   poOrders = poOrders.filter(function(o){ return o.id !== id; });
@@ -2158,6 +2201,7 @@ function renderPOList() {
         '<div style="font-size:10px;color:var(--text-muted);margin-top:2px;">'+r.pct+'%</div>' + weightWarn + '</td>' +
       '<td style="text-align:center;">' + statusTag + '</td>' +
       '<td style="white-space:nowrap;">' +
+        '<button class="btn btn-outline btn-sm" title="ตรวจที่มาของยอด" onclick="poDiag('+r.po.id+',\''+esc(r.it.partNo)+'\',\''+esc(r.it.line)+'\')" style="margin-right:4px;">🔍</button>' +
         (canEdit ? '<button class="btn btn-outline btn-sm" onclick="editPO('+r.po.id+')" style="margin-right:4px;">✏️</button>' : '') +
         (currentCanCancel && r.status !== 'cancelled' ? '<button class="btn btn-sm" title="ยกเลิก/หยุดการผลิต" style="background:#f59e0b;color:#fff;margin-right:4px;" onclick="poCancelOpen('+r.po.id+',\''+esc(r.it.partNo)+'\',\''+esc(r.it.line)+'\')">⛔</button>' : '') +
         (currentRole==='admin' ? '<button class="btn btn-sm" style="background:var(--red);color:#fff;" onclick="deletePO('+r.po.id+')">🗑️</button>' : '') +
