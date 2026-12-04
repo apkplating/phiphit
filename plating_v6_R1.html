@@ -2030,7 +2030,7 @@ function chemStripRender() {
     var _top = p.posNo ? 'Pos ' + p.posNo : (p.name || '');
     var _rng = (p.standard != null && String(p.standard).trim() !== '') ? String(p.standard).trim() : ((p.lcl != null && p.ucl != null && p.lcl !== '' && p.ucl !== '') ? (p.lcl + '-' + p.ucl) : '');
     if (_rng && p.unit && _rng.indexOf(p.unit) < 0 && !/[A-Za-z%\u0e00-\u0e7f]/.test(_rng)) _rng += ' ' + p.unit;
-    var _tpHtml = (p.hasTemp && r && r.temp != null && r.temp !== '') ? '<div class="cs-tp">' + _csEsc(_csFmt(r.temp)) + '</div>' : '';
+    var _tpHtml = (r && r.temp != null && r.temp !== '') ? '<div class="cs-tp">' + _csEsc(_csFmt(r.temp)) + '</div>' : '';
     var lab = _csEsc(p.item) + (_rng ? '<div class="cs-r">(' + _csEsc(_rng) + ')</div>' : '');
     if (r) {
       var v = (r.after != null && r.after !== '') ? Number(r.after) : Number(r.result);
@@ -9065,6 +9065,13 @@ async function qaFbLoadProcesses() {
   } catch(e) { console.warn('qaFbLoadProcesses:', e.message); }
 }
 // อุณหภูมิ: ใส่ช่อง "อุณหภูมิ" ในรายการเดียวกับผลวิเคราะห์ (ต้มล้างไขมัน / โลหะซิงค์ในบ่อชุบ) — ทำซ้ำได้ ไม่ทับค่าที่ผู้ใช้ตั้งเอง
+function qaTempCap(p) {
+  if (!p) return false;
+  if (p.hasTemp === true) return true;
+  if (p.hasTemp === false) return false;
+  var nm = p.name || '', it = p.item || '';
+  return (/ล้างขี้มัน|ต้มล้าง/.test(nm) || (/ชุบ/.test(nm) && /โลหะซิงค์/.test(it))) && !/โซดาไฟ/.test(it);
+}
 function qaMigrateTemp() {
   try {
     var list = qaLoadProcesses();
@@ -9081,6 +9088,7 @@ function qaMigrateTemp() {
     qaSaveProcesses(out);
     try { qaRenderProcessList && qaRenderProcessList(); } catch(e){}
     try { qaFbSaveProcesses(); } catch(e){}
+    try { qaRenderHistory(); } catch(e){}
   } catch(e) { console.warn('qaMigrateTemp:', e.message); }
 }
 
@@ -9139,7 +9147,7 @@ function qaOnProcessSelect() {
   var p = procs.find(function(x){return x.id===pid;});
   if (!p) { info.style.display='none'; return; }
 
-  if (_tr && p.hasTemp) _tr.style.display = 'block';
+  if (_tr && qaTempCap(p)) _tr.style.display = 'block';
   document.getElementById('qaInfoUCL').textContent    = p.ucl;
   document.getElementById('qaInfoCL').textContent     = p.cl;
   document.getElementById('qaInfoLCL').textContent    = p.lcl;
@@ -9344,7 +9352,7 @@ function qaAddRecord() {
     pid: pid, processName: p.name, posNo: p.posNo||'', item: p.item, standard: p.standard||'',
     unit: p.unit, coeff: p.coeff||1, resultType: p.resultType||'direct',
     titration: isNaN(titr) ? null : titr,
-    temp: (p.hasTemp && !isNaN(tempV)) ? tempV : null,
+    temp: (qaTempCap(p) && !isNaN(tempV)) ? tempV : null,
     result: result,
     ucl: p.ucl, cl: p.cl, lcl: p.lcl,
     status: qaGetStatus(result, p),
@@ -9440,7 +9448,7 @@ function qaRenderHistory() {
   }
   var _pm = {}; try { qaLoadProcesses().forEach(function(p){ _pm[p.id] = p; }); } catch(e){}
   tbody.innerHTML = recs.map(function(r){
-    var _cap = (_pm[r.pid] && _pm[r.pid].hasTemp) || (r.temp != null && r.temp !== '');
+    var _cap = qaTempCap(_pm[r.pid]) || (r.temp != null && r.temp !== '');
     var tempCell = _cap ? ('<td style="white-space:nowrap;"><b style="color:var(--navy);">' + ((r.temp != null && r.temp !== '') ? r.temp : '—') + '</b> <button class="qa-edbtn" title="แก้ไขอุณหภูมิ" onclick="qaOpenTemp(\''+r.id+'\')">✏️</button></td>') : '<td style="color:#9ca3af;">—</td>';
     var sc = r.status==='OK'?'#e0f4ef':r.status==='HIGH'?'#fef2f2':'#fffbeb';
     var tc = r.status==='OK'?'#065f46':r.status==='HIGH'?'#9b2c2c':'#b45309';
@@ -9463,7 +9471,7 @@ function qaRenderHistory() {
       +qaAfterCell(r)
       +'<td class="td-l">'+(r.judge||'–')+'</td>'
       +'<td class="td-l">'+(r.note||'–')+'</td>'
-      +'<td style="white-space:nowrap;">'+(r.status!=='OK'?'<button class="qa-edbtn" title="แก้ไข/วัดซ้ำ" onclick="qaOpenFix(\''+r.id+'\')">✏️</button> ':'')+'<button class="del-btn" onclick="qaDeleteRecord(\''+r.id+'\')">🗑</button></td>'
+      +'<td style="white-space:nowrap;">'+((r.status!=='OK' || window._currentRole==='admin')?'<button class="qa-edbtn" title="แก้ไข/วัดซ้ำ" onclick="qaOpenFix(\''+r.id+'\')">✏️</button> ':'')+'<button class="del-btn" onclick="qaDeleteRecord(\''+r.id+'\')">🗑</button></td>'
       +'</tr>';
   }).join('');
 }
@@ -9625,7 +9633,7 @@ function qaOpenFix(id){
   f('qaFixTitr').value = (r.afterTitr != null) ? r.afterTitr : '';
   f('qaFixResult').value = (r.after != null) ? r.after : '';
   var _pp = null; try { _pp = qaLoadProcesses().find(function(p){ return p.id === r.pid; }); } catch(e){}
-  var _cap = (_pp && _pp.hasTemp) || r.temp != null;
+  var _cap = qaTempCap(_pp) || r.temp != null;
   f('qaFixTempWrap').style.display = _cap ? '' : 'none';
   f('qaFixTemp').value = (r.temp != null) ? r.temp : '';
   f('qaFixNote').value = r.note || '';
@@ -9655,15 +9663,16 @@ function qaFixCheck(){
 function qaSaveFix(){
   var r = _qaFixRec; if (!r) return;
   var v = parseFloat(document.getElementById('qaFixResult').value);
-  if (isNaN(v)) { qaToast('กรุณากรอกค่าหลังแก้ไข · ပြင်ပြီးတန်ဖိုး ထည့်ပါ', false); return; }
+  var _onlyEdit = isNaN(v) && r.status === 'OK';   // admin แก้ย้อนหลังแถวที่อยู่ในเกณฑ์ (เช่น เพิ่มอุณหภูมิ)
+  if (isNaN(v) && !_onlyEdit) { qaToast('กรุณากรอกค่าหลังแก้ไข · ပြင်ပြီးတန်ဖိုး ထည့်ပါ', false); return; }
   var t = parseFloat(document.getElementById('qaFixTitr').value);
   var note = document.getElementById('qaFixNote').value.trim();
   var by = document.getElementById('qaFixBy').value.trim();
   var recs = qaLoadRecords();
   var i = recs.findIndex(function(x){ return x.id === r.id; }); if (i < 0) return;
   var x = recs[i];
-  x.after = v; x.afterTitr = isNaN(t) ? null : t; x.afterStatus = qaGetStatus(v, x);
-  x.afterBy = by; x.afterTs = Date.now();
+  if (!_onlyEdit) { x.after = v; x.afterTitr = isNaN(t) ? null : t; x.afterStatus = qaGetStatus(v, x);
+  x.afterBy = by; x.afterTs = Date.now(); }
   var _tv = parseFloat(document.getElementById('qaFixTemp').value);
   if (document.getElementById('qaFixTempWrap').style.display !== 'none') x.temp = isNaN(_tv) ? null : _tv;
   x.note = note; x.judge = document.getElementById('qaFixJudge').value.trim();
