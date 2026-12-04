@@ -98,6 +98,33 @@ input:focus,select:focus{border-color:var(--blue2);}
   .grid3,.grid4{grid-template-columns:1fr 1fr;}
   .grid2{grid-template-columns:1fr;}
 }
+
+/* ── พิมพ์ฟอร์ม APK-FR-PR-005 มาตรฐานข้อมูลชิ้นงาน ── */
+#pmPrintArea{display:none}
+@media print{
+  @page{size:A4 landscape;margin:8mm}
+  body > *:not(#pmPrintArea){display:none !important}
+  #pmPrintArea{display:block !important;background:#fff;color:#000}
+  .fr-page{page-break-after:always;break-after:page;font-family:"Sarabun","TH Sarabun New","IBM Plex Sans Thai",Tahoma,sans-serif;color:#000}
+  .fr-page:last-child{page-break-after:auto;break-after:auto}
+}
+.fr-page{width:100%}
+.fr-top{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-bottom:4px}
+.fr-brand{display:flex;align-items:center;gap:14px}
+.fr-brand img{height:42px}
+.fr-title{font-size:19px;font-weight:700}
+.fr-right{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.fr-pageno{font-size:11px}
+.fr-sign{border-collapse:collapse}
+.fr-sign td{border:1px solid #000;width:30mm;font-size:10px;text-align:center;padding:1px 2px}
+.fr-sign tr:first-child td{height:12mm;vertical-align:middle;font-size:11px}
+.fr-tbl{width:100%;border-collapse:collapse;table-layout:fixed}
+.fr-tbl th,.fr-tbl td{border:1px solid #000;font-size:10px;padding:2px 3px;text-align:center;vertical-align:middle;word-break:break-word}
+.fr-tbl th{font-weight:600;background:#fff}
+.fr-tbl td.l{text-align:left}
+.fr-tbl tbody td{height:9.2mm}
+.fr-tbl .u{font-weight:400;font-size:9px}
+.fr-foot{display:flex;justify-content:space-between;font-size:10px;margin-top:4px}
 </style>
 <script>
 // ══════════════════════════════════════════════════════
@@ -171,6 +198,7 @@ if ('caches' in window) {
 <body>
 <!-- ปุ่มลอยกลับหน้าหลัก (index.html) — คงที่มุมจอ ไม่บังส่วนอื่นของหน้า ใช้ตัวเดียวกันทุกไฟล์ -->
 <a href="index.html" title="กลับหน้าหลัก" style="position:fixed;bottom:14px;left:14px;z-index:99999;width:42px;height:42px;border-radius:50%;background:#0f2a4a;color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;text-decoration:none;box-shadow:0 2px 10px rgba(0,0,0,.25);">🏠</a>
+<div id="pmPrintArea"></div>
 
 <!-- ══ Login ══ -->
 <div id="loginScreen">
@@ -250,6 +278,7 @@ if ('caches' in window) {
         <option value="BCK">B+C+K</option>
       </select>
       <button onclick="exportCSV()" class="btn btn-outline btn-sm">📥 CSV</button>
+      <button onclick="pmPrintForm()" class="btn btn-outline btn-sm" title="พิมพ์ตามรายการที่ค้นหา/กรองอยู่ ในแบบฟอร์ม APK-FR-PR-005">🖨 พิมพ์ฟอร์ม</button>
       <button id="pmRestoreBtn" onclick="pmRestore()" class="btn btn-outline btn-sm" style="display:none;">🛟 กู้จากสำรอง</button>
     </div>
   </div>
@@ -270,7 +299,7 @@ if ('caches' in window) {
             <th class="td-l">Plating Type<br><span style="font-weight:400;font-size:9px;">(สเปค)</span></th>
             <th>พื้นที่<br><span style="font-weight:400;font-size:9px;">(dm²/ชิ้น)</span></th>
             <th title="แรงดันไฟชุบโม่ คงที่">V<br><span style="font-weight:400;font-size:9px;">(volt)</span></th>
-            <th title="คำนวณที่ 1 A/dm² × พื้นที่รวมต่อโม่ (น้ำหนัก/โม่ ÷ น้ำหนัก/ชิ้น × พื้นที่/ชิ้น) · เขียว = อยู่ใน 110–150 A">A<br><span style="font-weight:400;font-size:9px;">(@1 A/dm²)</span></th>
+            <th title="คำนวณที่ 0.8 A/dm² × พื้นที่รวมต่อโม่ (น้ำหนัก/โม่ ÷ น้ำหนัก/ชิ้น × พื้นที่/ชิ้น) · เขียว = อยู่ใน 110–150 A">A<br><span style="font-weight:400;font-size:9px;">(@0.8 A/dm²)</span></th>
             <th>เวลาชุบ<br><span style="font-weight:400;font-size:9px;">(min)</span></th>
             <th>หมายเหตุ</th>
             <th></th>
@@ -887,7 +916,11 @@ function renderList() {
   var search = (document.getElementById('listSearch')||{}).value || '';
   var colorF = (document.getElementById('listColorFilter')||{}).value || '';
   search = search.toLowerCase();
-
+  var rows = pmFilterParts(search, colorF);
+  updateSummary();
+  pmRenderRows(rows);
+}
+function pmFilterParts(search, colorF) {
   var rows = parts.filter(function(p) {
     if (search && !(
       (p.partNo||'').toLowerCase().includes(search) ||
@@ -898,10 +931,9 @@ function renderList() {
     return true;
   });
 
-  rows = rows.slice().sort(function(a,b){ return (a.partNo||'').localeCompare(b.partNo||''); });
-
-  updateSummary();
-
+  return rows.slice().sort(function(a,b){ return (a.partNo||'').localeCompare(b.partNo||''); });
+}
+function pmRenderRows(rows) {
   var tbody = document.getElementById('listBody');
   if (!rows.length) {
     tbody.innerHTML = '<tr><td colspan="13" style="text-align:center;color:var(--text-muted);padding:24px;">' +
@@ -1463,16 +1495,89 @@ async function pmRestore() {
   } catch(e) { alert('กู้คืนไม่สำเร็จ: '+(e && e.message || e)); }
 }
 
-// ── ไฟชุบโม่: V คงที่, A คำนวณที่ 1 A/dm² × พื้นที่รวมต่อโม่, เวลาชุบคงที่ (ไม่เก็บลงฐานข้อมูล) ──
-var PM_VOLT = 8, PM_J = 1, PM_PLATE_MIN = 55, PM_A_MIN = 110, PM_A_MAX = 150;
+// ── ไฟชุบโม่: V คงที่, A คำนวณที่ 0.8 A/dm² × พื้นที่รวมต่อโม่, เวลาชุบคงที่ (ไม่เก็บลงฐานข้อมูล) ──
+var PM_VOLT = 8, PM_J = 0.8, PM_PLATE_MIN = 55, PM_A_MIN = 110, PM_A_MAX = 150;
 function pmAmpCalc(p) {
   var dw = Number(p.drumWeight), wt = Number(p.weightPerPc), ar = Number(p.areaDm2);
   if (!(dw > 0 && wt > 0 && ar > 0)) return null;
   var pcs = dw * 1000 / wt, area = pcs * ar;
   return { pcs: pcs, area: area, amp: area * PM_J };
 }
+// ── พิมพ์ฟอร์ม APK-FR-PR-005 "มาตรฐานข้อมูลชิ้นงาน" Rev.00 (ตามรายการที่ค้นหา/กรองอยู่) ──
+var PM_FORM = { code:'APK-FR-PR-005', title:'มาตรฐานข้อมูลชิ้นงาน', rev:'Rev.00 : 02-04-18', keep:'อายุการจัดเก็บเอกสาร หลังยกเลิกการผลิต 1 ปี', rowsPerPage:14 };
+function pmThickUm(pt) { var m = String(pt||'').match(/Zn\s*-?\s*(\d+(?:\.\d+)?)/i); return m ? m[1] : ''; }
+function pmEsc(v) { return String(v==null?'':v).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function pmNum(v, d) { var n = Number(v); return (isFinite(n) && n > 0) ? n.toFixed(d) : ''; }
+function pmPrintForm() {
+  var search = ((document.getElementById('listSearch')||{}).value || '').toLowerCase();
+  var colorF = (document.getElementById('listColorFilter')||{}).value || '';
+  var rows = pmFilterParts(search, colorF);
+  if (!rows.length) { alert('ไม่มีรายการให้พิมพ์ — ลองเปลี่ยนคำค้นหา'); return; }
+  var custs = rows.map(function(p){ return (p.customer||'').trim(); }).filter(function(c,i,a){ return c && a.indexOf(c)===i; });
+  var custBox = custs.length === 1 ? custs[0] : '';
+  var per = PM_FORM.rowsPerPage, pages = Math.ceil(rows.length / per), html = '';
+  for (var pg = 0; pg < pages; pg++) {
+    var body = '';
+    for (var i = 0; i < per; i++) {
+      var idx = pg*per + i, p = rows[idx];
+      if (!p) { body += '<tr>' + '<td></td>'.repeat(16) + '</tr>'; continue; }
+      var ac = pmAmpCalc(p);
+      var jig = (Array.isArray(p.jigConfigs) && p.jigConfigs[0]) || (p.pcsPerRack ? {pcsPerRack:p.pcsPerRack} : null);
+      var jigPcs = jig && Number(jig.pcsPerRack) > 0 ? Number(jig.pcsPerRack) : 0;
+      var ar = Number(p.areaDm2) || 0;
+      var jigArea = (jigPcs && ar) ? jigPcs * ar : 0;
+      var amp = ac ? Math.round(ac.amp) : (jigArea ? Math.round(jigArea * PM_J) : '');
+      body += '<tr>' +
+        '<td>' + (idx+1) + '</td>' +
+        '<td class="l">' + pmEsc(p.partNo) + '</td>' +
+        '<td class="l">' + pmEsc(p.name) + '</td>' +
+        '<td></td>' +
+        '<td>' + pmEsc(pmThickUm(p.platingType)) + '</td>' +
+        '<td>' + pmNum((Number(p.weightPerPc)||0)/1000, 4) + '</td>' +
+        '<td>' + pmNum(ar, 3) + '</td>' +
+        '<td>' + pmEsc(p.colors) + '</td>' +
+        '<td>' + pmNum(p.drumWeight, 1) + '</td>' +
+        '<td>' + (ac ? ac.area.toFixed(1) : '') + '</td>' +
+        '<td>' + (jigPcs || '') + '</td>' +
+        '<td>' + (jigArea ? jigArea.toFixed(1) : '') + '</td>' +
+        '<td>' + amp + '</td>' +
+        '<td>' + PM_VOLT + '</td>' +
+        '<td>' + PM_PLATE_MIN + '</td>' +
+        '<td class="l">' + pmEsc(p.note) + '</td>' +
+        '</tr>';
+    }
+    html += '<div class="fr-page">' +
+      '<div class="fr-top">' +
+        '<div class="fr-brand"><img src="logo.png" alt=""><div class="fr-title">' + PM_FORM.title + '</div></div>' +
+        '<div class="fr-right"><div class="fr-pageno">หน้าที่ ' + (pg+1) + ' / ' + pages + '</div>' +
+          '<table class="fr-sign"><tr><td>' + pmEsc(custBox) + '</td><td></td><td></td><td></td></tr>' +
+          '<tr><td>ชื่อลูกค้า</td><td>ผู้อนุมัติ</td><td>ผู้ตรวจสอบ</td><td>ผู้จัดทำ</td></tr></table></div>' +
+      '</div>' +
+      '<table class="fr-tbl"><colgroup>' +
+        '<col style="width:3.5%"><col style="width:9%"><col style="width:10%"><col style="width:9%"><col style="width:4.5%">' +
+        '<col style="width:5.5%"><col style="width:5%"><col style="width:4.5%"><col style="width:5%"><col style="width:5.5%">' +
+        '<col style="width:5%"><col style="width:5.5%"><col style="width:4.5%"><col style="width:3.5%"><col style="width:4.5%"><col style="width:10.5%">' +
+      '</colgroup><thead>' +
+        '<tr><th rowspan="2">ลำดับที่</th><th rowspan="2">หมายเลขชิ้นงาน</th><th rowspan="2">ชื่อชิ้นงาน</th><th rowspan="2">รูปชิ้นงาน</th>' +
+        '<th>ชุบหนา</th><th>นน. ชิ้นงาน</th><th>พื้นที่/ตัว</th><th rowspan="2">สีที่ชุบ</th>' +
+        '<th colspan="2">ชุบแบบกลิ้ง</th><th colspan="2">ชุบแบบแขวน</th><th colspan="2">กระแสไฟฟ้าที่ใช้</th><th>เวลาชุบ</th><th rowspan="2">หมายเหตุ</th></tr>' +
+        '<tr><th class="u">(µm)</th><th class="u">(kg/pc)</th><th class="u">(dm²)</th>' +
+        '<th>นน/โม่<br><span class="u">(kg)</span></th><th>พื้นที่/โม่<br><span class="u">(dm²)</span></th>' +
+        '<th>จำนวน/จิ๊ก<br><span class="u">(pcs)</span></th><th>พื้นที่/จิ๊ก<br><span class="u">(dm²)</span></th>' +
+        '<th>A<br><span class="u">(@' + PM_J + ' A/dm²)</span></th><th>V</th><th class="u">(นาที)</th></tr>' +
+      '</thead><tbody>' + body + '</tbody></table>' +
+      '<div class="fr-foot"><span>' + PM_FORM.code + '</span><span>' + PM_FORM.keep + '</span><span>' + PM_FORM.rev + '</span></div>' +
+    '</div>';
+  }
+  var area = document.getElementById('pmPrintArea');
+  area.innerHTML = html;
+  var img = area.querySelector('img');
+  var go = function(){ window.print(); };
+  if (img && !img.complete) { img.onload = go; img.onerror = go; } else go();
+}
+
 function exportCSV() {
-  var rows = [['P/No','ชื่อชิ้นงาน','ลูกค้า','สีที่ชุบ','ไลน์หลัก','ไลน์สำรอง','น้ำหนัก/โม่(kg)','จิ๊ก+ชิ้น/Rack','น้ำหนัก/ชิ้น(g)','Plating Type','พื้นที่(dm²)','V','A(@1A/dm²)','เวลาชุบ(min)','หมายเหตุ']];
+  var rows = [['P/No','ชื่อชิ้นงาน','ลูกค้า','สีที่ชุบ','ไลน์หลัก','ไลน์สำรอง','น้ำหนัก/โม่(kg)','จิ๊ก+ชิ้น/Rack','น้ำหนัก/ชิ้น(g)','Plating Type','พื้นที่(dm²)','V','A(@0.8A/dm²)','เวลาชุบ(min)','หมายเหตุ']];
   parts.forEach(function(p){
     var jigList = Array.isArray(p.jigConfigs) ? p.jigConfigs : [];
     if (!jigList.length && (p.jigSuggest || p.pcsPerRack)) jigList = [{jig:p.jigSuggest||'', pcsPerRack:p.pcsPerRack||''}];
