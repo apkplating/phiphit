@@ -321,7 +321,10 @@ html,body{min-height:100%;background:var(--navy);font-family:'IBM Plex Sans Thai
 #chemStrip .cs-g{display:flex;flex-wrap:wrap;gap:8px;}
 #chemStrip .cs-c{background:none !important;width:66px;text-align:center;font-size:9px;line-height:1.15;color:#334;cursor:pointer;}
 #chemStrip .cs-p{font-size:8.5px;font-weight:700;color:#475569;min-height:11px;margin-bottom:2px;white-space:nowrap;}
-#chemStrip .cs-tp{font-size:10px;font-weight:700;color:#0f172a;line-height:1.1;margin-bottom:1px;}
+#chemStrip .cs-tp{display:flex;align-items:center;justify-content:center;gap:3px;font-size:10px;font-weight:700;color:#0f172a;line-height:1.2;margin:0 auto 2px;white-space:nowrap;}
+#chemStrip .cs-dot{display:inline-block;width:8px;height:8px;border-radius:50%;border:1px solid rgba(0,0,0,.25);}
+#chemStrip .cs-dot.g{background:#16a34a}#chemStrip .cs-dot.y{background:#facc15;border-color:#a16207}
+#chemStrip .cs-tri{color:#dc2626;font-size:11px;line-height:1;}
 #chemStrip .cs-r{font-size:8.5px;color:#64748b;line-height:1.15;}
 #chemStrip .cs-b{width:10mm;height:10mm;margin:0 auto 2px;border-radius:2px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:10px;color:#fff;}
 #chemStrip .cs-b.g{background:#16a34a}#chemStrip .cs-b.y{background:#facc15;color:#422}#chemStrip .cs-b.r{background:#dc2626}
@@ -1962,7 +1965,15 @@ function chemStripRender() {
     var _top = p.posNo ? 'Pos ' + p.posNo : (p.name || '');
     var _rng = (p.standard != null && String(p.standard).trim() !== '') ? String(p.standard).trim() : ((p.lcl != null && p.ucl != null && p.lcl !== '' && p.ucl !== '') ? (p.lcl + '-' + p.ucl) : '');
     if (_rng && p.unit && _rng.indexOf(p.unit) < 0 && !/[A-Za-z%\u0e00-\u0e7f]/.test(_rng)) _rng += ' ' + p.unit;
-    var _tpHtml = (r && r.temp != null && r.temp !== '') ? '<div class="cs-tp">' + _csEsc(_csFmt(r.temp)) + '</div>' : '';
+    var _tpHtml = '';
+    if (qaTempCap(p)) {
+      if (r && r.temp != null && r.temp !== '' && !isNaN(Number(r.temp))) {
+        var _tL = qaTempLimits(p), _tv = Number(r.temp), _tOk = (_tv >= _tL.l && _tv <= _tL.u);
+        _tpHtml = '<div class="cs-tp" title="อุณหภูมิ ' + _csFmt(_tv) + ' °C · ช่วง ' + _tL.l + '–' + _tL.u + '"><span class="cs-dot ' + (_tOk ? 'g' : 'y') + '"></span>' + _csEsc(_csFmt(_tv)) + ' °C</div>';
+      } else {
+        _tpHtml = '<div class="cs-tp n" title="ยังไม่มีอุณหภูมิ"><span class="cs-tri">▲</span></div>';
+      }
+    }
     var lab = _csEsc(p.item) + (_rng ? '<div class="cs-r">(' + _csEsc(_rng) + ')</div>' : '');
     if (r) {
       var v = (r.after != null && r.after !== '') ? Number(r.after) : Number(r.result);
@@ -8492,6 +8503,11 @@ async function confirmJobOut() {
       <span><span style="display:inline-block;width:24px;height:2px;background:#2e75b6;border-top:2px dashed #2e75b6;margin-right:4px;vertical-align:middle;"></span>CL</span>
       <span><span style="display:inline-block;width:24px;height:2px;background:#f59e0b;border-top:2px dashed #f59e0b;margin-right:4px;vertical-align:middle;"></span>LCL</span>
     </div>
+    <div id="qaChartTWrap" style="display:none;margin-top:14px;border-top:1px dashed var(--border);padding-top:10px;">
+      <div style="font-size:11px;font-weight:700;color:var(--navy);margin-bottom:6px;">🌡 Control Chart อุณหภูมิ (°C) · အပူချိန်</div>
+      <canvas id="qaChartT" style="max-height:240px;"></canvas>
+      <div style="font-size:10px;color:var(--text-muted);margin-top:4px;">เส้นแดง = UCL · น้ำเงิน = CL · ส้ม = LCL (ตั้งค่าได้ที่ปุ่ม "แก้ไข" Process)</div>
+    </div>
   </div>
 
   <!-- ฟอร์มบันทึก -->
@@ -8629,6 +8645,12 @@ async function confirmJobOut() {
         <div class="field" style="margin:0;"><label>UCL</label><input type="number" id="qaEditUCL" step="0.01"></div>
         <div class="field" style="margin:0;"><label>CL</label><input type="number" id="qaEditCL" step="0.01"></div>
         <div class="field" style="margin:0;"><label>LCL</label><input type="number" id="qaEditLCL" step="0.01"></div>
+      </div>
+      <div style="font-size:11px;font-weight:700;color:var(--navy);margin:2px 0 4px;">🌡 ช่วงควบคุมอุณหภูมิ (°C) — ใช้กับ Control Chart อุณหภูมิ (ว่าง = ค่ามาตรฐาน OPS)</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px;">
+        <div class="field" style="margin:0;"><label>UCL °C</label><input type="number" id="qaEditTUCL" step="0.1"></div>
+        <div class="field" style="margin:0;"><label>CL °C</label><input type="number" id="qaEditTCL" step="0.1"></div>
+        <div class="field" style="margin:0;"><label>LCL °C</label><input type="number" id="qaEditTLCL" step="0.1"></div>
       </div>
       <label style="display:flex;align-items:center;gap:8px;font-size:12px;margin:2px 0 10px;cursor:pointer;"><input type="checkbox" id="qaEditShowEntry" style="width:auto;"> แสดงช่องผลวิเคราะห์นี้ที่หน้ากรอกรายรอบ</label>
       <label style="display:flex;align-items:center;gap:8px;font-size:12px;margin:2px 0 10px;cursor:pointer;"><input type="checkbox" id="qaEditHasTemp" style="width:auto;"> มีช่องบันทึกอุณหภูมิ (°C) ในรายการนี้</label>
@@ -8925,6 +8947,15 @@ async function confirmJobOut() {
 var QA_PROCESSES_KEY = 'qa_processes_b1';
 var QA_RECORDS_KEY   = 'qa_records_b1';
 var qaChartInst = null;
+function qaTempLimits(p) {
+  var d = /โลหะซิงค์/.test((p && p.item) || '') ? {u:30, c:27.5, l:25} : {u:70, c:60, l:50};
+  return {
+    u: (p && p.tUcl != null && p.tUcl !== '') ? Number(p.tUcl) : d.u,
+    c: (p && p.tCl  != null && p.tCl  !== '') ? Number(p.tCl)  : d.c,
+    l: (p && p.tLcl != null && p.tLcl !== '') ? Number(p.tLcl) : d.l
+  };
+}
+
 
 function qaLoadProcesses() {
   try { return JSON.parse(localStorage.getItem(QA_PROCESSES_KEY) || '[]'); } catch(e) { return []; }
@@ -9288,7 +9319,9 @@ function qaOpenEditProcess() {
   document.getElementById('qaEditCL').value  = p.cl;
   document.getElementById('qaEditLCL').value = p.lcl;
   var _se = document.getElementById('qaEditShowEntry'); if (_se) _se.checked = qaShowOnEntry(p);
-  var _ht = document.getElementById('qaEditHasTemp'); if (_ht) _ht.checked = !!p.hasTemp;
+  var _ht = document.getElementById('qaEditHasTemp'); if (_ht) _ht.checked = qaTempCap(p);
+  var _tl = qaTempLimits(p); document.getElementById('qaEditTUCL').value = (p.tUcl != null ? p.tUcl : ''); document.getElementById('qaEditTCL').value = (p.tCl != null ? p.tCl : ''); document.getElementById('qaEditTLCL').value = (p.tLcl != null ? p.tLcl : '');
+  document.getElementById('qaEditTUCL').placeholder = _tl.u; document.getElementById('qaEditTCL').placeholder = _tl.c; document.getElementById('qaEditTLCL').placeholder = _tl.l;
   document.getElementById('qaEditProcessForm').style.display = 'block';
   document.getElementById('qaEditProcessForm').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
@@ -9313,6 +9346,9 @@ function qaConfirmEditProcess() {
     lcl:  parseFloat(document.getElementById('qaEditLCL').value) || 0,
     showEntry: !!(document.getElementById('qaEditShowEntry')||{checked:true}).checked,
     hasTemp: !!(document.getElementById('qaEditHasTemp')||{checked:false}).checked,
+    tUcl: (function(){ var v = parseFloat(document.getElementById('qaEditTUCL').value); return isNaN(v) ? null : v; })(),
+    tCl:  (function(){ var v = parseFloat(document.getElementById('qaEditTCL').value);  return isNaN(v) ? null : v; })(),
+    tLcl: (function(){ var v = parseFloat(document.getElementById('qaEditTLCL').value); return isNaN(v) ? null : v; })()
   };
   qaSaveProcesses(procs);
   qaFbSaveProcesses(); // sync ขึ้น Firebase
@@ -9509,6 +9545,7 @@ function qaRenderChart() {
   if (qaChartInst) { qaChartInst.destroy(); qaChartInst=null; }
 
   if (!recs.length || !pid) {
+    try { qaRenderChartT([], null); } catch(e){}
     canvasEl.style.display='none'; emptyEl.style.display='block'; legendEl.style.display='none';
     return;
   }
@@ -9518,6 +9555,7 @@ function qaRenderChart() {
   if (!p) return;
 
   canvasEl.style.display='block'; emptyEl.style.display='none'; legendEl.style.display='flex';
+  try { qaRenderChartT(recs, p); } catch(e){ console.warn('qaRenderChartT', e); }
 
   var labels  = recs.map(function(r){ return r.date+' '+r.shift; });
   var values  = recs.map(function(r){ return r.after != null ? r.after : r.result; });
@@ -9558,6 +9596,37 @@ function qaRenderChart() {
         x:{ ticks:{font:{size:9},maxRotation:45} },
         y:{ ticks:{font:{size:10}}, title:{display:true,text:p.item+' ('+p.unit+')',font:{size:10}} }
       }
+    }
+  });
+}
+
+var qaChartInstT = null;
+
+function qaRenderChartT(recs, p) {
+  var wrap = document.getElementById('qaChartT') && document.getElementById('qaChartTWrap');
+  if (!wrap) return;
+  if (qaChartInstT) { qaChartInstT.destroy(); qaChartInstT = null; }
+  var rt = (recs || []).filter(function(r){ return r.temp != null && r.temp !== '' && !isNaN(Number(r.temp)); });
+  if (!p || !qaTempCap(p) || !rt.length) { wrap.style.display = 'none'; return; }
+  wrap.style.display = 'block';
+  var L = qaTempLimits(p);
+  var vals = rt.map(function(r){ return Number(r.temp); });
+  var cols = vals.map(function(v){ return v > L.u ? '#ef4444' : v < L.l ? '#f59e0b' : '#10b981'; });
+  qaChartInstT = new Chart(document.getElementById('qaChartT'), {
+    type: 'line',
+    data: {
+      labels: rt.map(function(r){ return r.date + ' ' + (r.shift||''); }),
+      datasets: [
+        { label: 'อุณหภูมิ (°C)', data: vals, borderColor: '#7c3aed', backgroundColor: 'rgba(124,58,237,0.07)', pointBackgroundColor: cols, pointBorderColor: cols, pointRadius: 5, tension: 0.2, fill: false, order: 1 },
+        { label: 'UCL', data: vals.map(function(){ return L.u; }), borderColor: '#ef4444', borderDash: [5,4], borderWidth: 1.5, pointRadius: 0, fill: false, order: 2 },
+        { label: 'CL',  data: vals.map(function(){ return L.c; }), borderColor: '#2e75b6', borderDash: [5,4], borderWidth: 1.5, pointRadius: 0, fill: false, order: 3 },
+        { label: 'LCL', data: vals.map(function(){ return L.l; }), borderColor: '#f59e0b', borderDash: [5,4], borderWidth: 1.5, pointRadius: 0, fill: false, order: 4 }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: true,
+      plugins: { legend: { display: false } },
+      scales: { x: { ticks: { font: { size: 9 }, maxRotation: 45 } }, y: { ticks: { font: { size: 10 } }, title: { display: true, text: 'อุณหภูมิ (°C)', font: { size: 10 } } } }
     }
   });
 }
@@ -9625,7 +9694,7 @@ function qaSaveTemp(){
   var v = parseFloat(document.getElementById('qaTempEdit').value);
   recs[i].temp = isNaN(v) ? null : v; recs[i].updatedAt = Date.now();
   qaSaveRecords(recs); qaFbSaveRecords();
-  qaCloseTemp(); qaRenderHistory(); qaPendRefresh();
+  qaCloseTemp(); qaRenderHistory(); qaRenderChart(); qaPendRefresh();
   qaToast('✅ บันทึกอุณหภูมิแล้ว · သိမ်းပြီး', true);
 }
 var _qaFixId = null, _qaFixRec = null;
