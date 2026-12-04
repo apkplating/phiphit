@@ -317,6 +317,7 @@ html,body{min-height:100%;background:var(--navy);font-family:'IBM Plex Sans Thai
 #chemStrip .cs-g{display:flex;flex-wrap:wrap;gap:8px;}
 #chemStrip .cs-c{background:none !important;width:66px;text-align:center;font-size:9px;line-height:1.15;color:#334;cursor:pointer;}
 #chemStrip .cs-p{font-size:8.5px;font-weight:700;color:#475569;min-height:11px;margin-bottom:2px;white-space:nowrap;}
+#chemStrip .cs-tp{font-size:10px;font-weight:700;color:#0f172a;line-height:1.1;margin-bottom:1px;}
 #chemStrip .cs-r{font-size:8.5px;color:#64748b;line-height:1.15;}
 #chemStrip .cs-b{width:10mm;height:10mm;margin:0 auto 2px;border-radius:2px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:10px;color:#fff;}
 #chemStrip .cs-b.g{background:#16a34a}#chemStrip .cs-b.y{background:#facc15;color:#422}#chemStrip .cs-b.r{background:#dc2626}
@@ -2025,11 +2026,11 @@ function _csEsc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, functi
 function chemStripRender() {
   var box = document.getElementById('chemStrip');
   if (!box) return;
-  var procs = [], recs = [];
-  try { var _pl = qaLoadProcesses(); if (!_pl.length && window._qaRemoteProcs) _pl = window._qaRemoteProcs; procs = _pl.filter(qaShowOnEntry); recs = qaLoadRecords(); if (window._qaRemoteRecs && window._qaRemoteRecs.length) recs = qaMergeRecs(recs, window._qaRemoteRecs, window._qaRemoteDel); } catch(e) {}
+  var procs = [], recs = [], tprocs = [];
+  try { var _pl = qaLoadProcesses(); if (!_pl.length && window._qaRemoteProcs) _pl = window._qaRemoteProcs; var _isT = function(p){ return p.item === 'อุณหภูมิ'; }; tprocs = _pl.filter(_isT); procs = _pl.filter(function(p){ return !_isT(p) && qaShowOnEntry(p); }); recs = qaLoadRecords(); if (window._qaRemoteRecs && window._qaRemoteRecs.length) recs = qaMergeRecs(recs, window._qaRemoteRecs, window._qaRemoteDel); } catch(e) {}
   if (!procs.length) { box.innerHTML = ''; return; }
   var today = isoDate(new Date());
-  var cells = '', miss = [], bad = [];
+  var cells = '', miss = [], bad = [], _tUsed = {};
   procs.forEach(function(p) {
     var mine = recs.filter(function(r){ return r.pid === p.id && r.date === today; }).sort(function(a,b){ return (b.ts||0) - (a.ts||0); });
     var r = mine[0], cls = 'r', txt = '–', tip = p.name + ' [' + p.item + '] — ยังไม่วิเคราะห์วันนี้';
@@ -2037,6 +2038,8 @@ function chemStripRender() {
     var _top = p.posNo ? 'Pos ' + p.posNo : (p.name || '');
     var _rng = (p.standard != null && String(p.standard).trim() !== '') ? String(p.standard).trim() : ((p.lcl != null && p.ucl != null && p.lcl !== '' && p.ucl !== '') ? (p.lcl + '-' + p.ucl) : '');
     if (_rng && p.unit && _rng.indexOf(p.unit) < 0 && !/[A-Za-z%\u0e00-\u0e7f]/.test(_rng)) _rng += ' ' + p.unit;
+    var _tpHtml = '';
+    if (p.posNo && !_tUsed[p.posNo]) { _tUsed[p.posNo] = 1; tprocs.forEach(function(tp){ if (tp.posNo !== p.posNo) return; var tr = recs.filter(function(x){ return x.pid === tp.id && x.date === today; }).sort(function(a,b){ return (b.ts||0) - (a.ts||0); })[0]; if (tr) { var tv = (tr.after != null && tr.after !== '') ? tr.after : tr.result; _tpHtml = '<div class="cs-tp">' + _csEsc(_csFmt(tv)) + '</div>'; } }); }
     var lab = _csEsc(p.item) + (_rng ? '<div class="cs-r">(' + _csEsc(_rng) + ')</div>' : '');
     if (r) {
       var v = (r.after != null && r.after !== '') ? Number(r.after) : Number(r.result);
@@ -2047,7 +2050,7 @@ function chemStripRender() {
     } else {
       miss.push(p.item + (p.posNo ? ' Pos ' + p.posNo : ' ' + (p.name||'')));
     }
-    cells += '<div class="cs-c" onclick="showToast(\'entry\',this.getAttribute(\'data-t\'),\'' + (cls === 'g' ? 'ok' : 'err') + '\')" data-t="' + _csEsc(tip) + '"><div class="cs-p">' + _csEsc(_top) + '</div><div class="cs-b ' + cls + '">' + _csEsc(txt) + '</div>' + lab + '</div>';
+    cells += '<div class="cs-c" onclick="showToast(\'entry\',this.getAttribute(\'data-t\'),\'' + (cls === 'g' ? 'ok' : 'err') + '\')" data-t="' + _csEsc(tip) + '"><div class="cs-p">' + _csEsc(_top) + '</div><div class="cs-b ' + cls + '">' + _csEsc(txt) + '</div>' + _tpHtml + lab + '</div>';
   });
   var msg = '';
   if (miss.length) msg += '<div class="cs-w r">🔴 ยังไม่วิเคราะห์วันนี้ ' + miss.length + ' รายการ · ယနေ့ မစမ်းသပ်ရသေးပါ: ' + _csEsc(miss.join(', ')) + '</div>';
@@ -9007,8 +9010,26 @@ async function qaFbLoadProcesses() {
       localStorage.setItem(QA_PROCESSES_KEY, JSON.stringify(data.processes));
       qaRenderProcessList && qaRenderProcessList();
     }
+    qaEnsureTempProcs();
   } catch(e) { console.warn('qaFbLoadProcesses:', e.message); }
 }
+// เพิ่มรายการ "อุณหภูมิ" (บ่อต้มล้างไขมัน / บ่อชุบ) ให้อัตโนมัติ 1 ครั้ง — ไม่แตะรายการเดิม
+function qaEnsureTempProcs() {
+  try {
+    var list = qaLoadProcesses();
+    if (!list.length) return;
+    var add = [
+      { id:'p_temp1', name:'ล้างขี้มัน (Pos 2-4)', posNo:'2-4', tankVol:0, item:'อุณหภูมิ', standard:'50-70', unit:'°C', coeff:1, resultType:'direct', ucl:70, cl:60, lcl:50 },
+      { id:'p_temp2', name:'ชุบ (Pos 15-22)', posNo:'15-22', tankVol:0, item:'อุณหภูมิ', standard:'25-30', unit:'°C', coeff:1, resultType:'direct', ucl:30, cl:27.5, lcl:25 }
+    ].filter(function(t){ return !list.some(function(p){ return p.id === t.id; }); });
+    if (!add.length || localStorage.getItem('qa_temp_procs_v1') === 'done') return;
+    qaSaveProcesses(list.concat(add));
+    localStorage.setItem('qa_temp_procs_v1', 'done');
+    try { qaRenderProcessList && qaRenderProcessList(); } catch(e){}
+    try { qaFbSaveProcesses(); } catch(e){}
+  } catch(e) { console.warn('qaEnsureTempProcs:', e.message); }
+}
+
 
 // ── Default processes (from Excel + paper forms) ──
 (function qaInitDefaults() {
@@ -9024,6 +9045,8 @@ async function qaFbLoadProcesses() {
     { id:'p8', name:'โครมาติ้ง วงสีน้ำเงิน',      posNo:'',      tankVol:0,     item:'pH',         standard:'1.8-2.5',    unit:'pH',  coeff:1,     resultType:'direct',    ucl:2.50, cl:2.10, lcl:1.75},
     { id:'p9', name:'โครมาติ้ง วงสีดำ',           posNo:'',      tankVol:0,     item:'pH',         standard:'2.0-2.5',    unit:'pH',  coeff:1,     resultType:'direct',    ucl:2.45, cl:2.20, lcl:2.00},
     { id:'p10',name:'กาวโตไคเซอร์สุ้นน้ำ',        posNo:'',      tankVol:0,     item:'pH',         standard:'1.0-1.8',    unit:'pH',  coeff:1,     resultType:'direct',    ucl:1.60, cl:1.40, lcl:1.00},
+    { id:'p_temp1', name:'ล้างขี้มัน (Pos 2-4)', posNo:'2-4', tankVol:0, item:'อุณหภูมิ', standard:'50-70', unit:'°C', coeff:1, resultType:'direct', ucl:70, cl:60, lcl:50 },
+    { id:'p_temp2', name:'ชุบ (Pos 15-22)', posNo:'15-22', tankVol:0, item:'อุณหภูมิ', standard:'25-30', unit:'°C', coeff:1, resultType:'direct', ucl:30, cl:27.5, lcl:25 },
   ];
   qaSaveProcesses(defaults);
 })();
