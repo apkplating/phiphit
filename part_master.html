@@ -373,8 +373,8 @@ if ('caches' in window) {
         <input type="text" id="addPlatingType" placeholder="MFZn8-B (Cr3+)">
       </div>
       <div class="field" style="margin:0;">
-        <label>ความหนาผิวชุบ (µm) <span style="color:var(--text-muted);font-weight:400;">ขั้นต่ำตามสเปค — กำหนดเอง (ใช้คำนวณ A)</span></label>
-        <input type="number" id="addThickUm" oninput="this.dataset.auto=''" placeholder="กำหนดเอง เช่น 8" step="0.5" min="0" inputmode="decimal">
+        <label>ความหนาผิวชุบ (µm) <span style="color:var(--text-muted);font-weight:400;">ตามสเปค เช่น ≥8, >5, 8-15</span></label>
+        <input type="text" id="addThickUm" placeholder="เช่น ≥8, >5, 8-15" maxlength="20">
       </div>
       <div class="field" style="margin:0;">
         <label>พื้นที่ผิว (dm²) <span style="color:var(--text-muted);font-weight:400;">ต่อ 1 ชิ้น — optional</span></label>
@@ -597,7 +597,7 @@ if ('caches' in window) {
       </div>
       <div class="field" style="margin:0;">
         <label>ความหนาผิวชุบ (µm) <span style="color:var(--text-muted);font-weight:400;">ขั้นต่ำตามสเปค</span></label>
-        <input type="number" id="editThickUm" oninput="this.dataset.auto=''" step="0.5" min="0" inputmode="decimal">
+        <input type="text" id="editThickUm" placeholder="เช่น ≥8, >5, 8-15" maxlength="20">
       </div>
       <div class="field" style="margin:0;">
         <label>พื้นที่ผิว (dm²) <span style="color:var(--text-muted);font-weight:400;">ต่อ 1 ชิ้น</span></label>
@@ -976,9 +976,9 @@ function pmRenderRows(rows) {
     var platingCell = p.platingType
       ? '<td class="td-l" style="font-size:10px;">'+esc(p.platingType)+'</td>'
       : '<td style="color:var(--text-muted);">–</td>';
-    var _th = pmThickSpec(p), thickCell;
-    if (_th) {
-      thickCell = '<td title="สเปคขั้นต่ำ ' + _th + ' µm" style="font-family:\'IBM Plex Mono\',monospace;font-weight:700;color:#7c3aed;">' + _th + '</td>';
+    var _th = pmThickSpec(p), _tt = pmThickText(p), thickCell;
+    if (_tt) {
+      thickCell = '<td title="ขั้นต่ำ ' + _th + ' µm" style="font-family:\'IBM Plex Mono\',monospace;font-weight:700;color:#7c3aed;white-space:nowrap;">' + esc(_tt) + '</td>';
     } else thickCell = '<td style="color:var(--text-muted);">–</td>';
     var areaCell = p.areaDm2
       ? '<td style="font-family:\'IBM Plex Mono\',monospace;font-weight:600;color:#7c3aed;">'+(+p.areaDm2.toFixed(3))+'</td>'
@@ -1137,7 +1137,7 @@ async function savePart() {
   var drumWeight = parseFloat(document.getElementById('addDrumWeight').value) || 0;
   var platingType = document.getElementById('addPlatingType').value.trim();
   var areaDm2 = parseFloat(document.getElementById('addAreaDm2').value) || 0;
-  var thickUm = parseFloat(document.getElementById('addThickUm').value) || 0;
+  var thickUm = pmThickNorm(document.getElementById('addThickUm').value);
   // กรองแถวจิ๊กที่กรอกว่างทั้งคู่ทิ้ง (คนกด + เพิ่มแถวแล้วไม่ได้กรอกอะไรเลย)
   var jigConfigs = _addJigConfigs.filter(function(r){ return (r.jig||'').trim() || r.pcsPerRack; })
     .map(function(r){ return { jig:(r.jig||'').trim(), pcsPerRack: r.pcsPerRack || 0 }; });
@@ -1340,7 +1340,7 @@ function openEdit(id) {
   document.getElementById('editDrumWeight').value= p.drumWeight|| '';
   document.getElementById('editPlatingType').value= p.platingType|| '';
   document.getElementById('editAreaDm2').value   = p.areaDm2    || '';
-  document.getElementById('editThickUm').value   = p.thickUm || '';
+  document.getElementById('editThickUm').value   = pmThickText(p);
   setJigConfigs('edit', p); // ดึงแถวจิ๊กมาแสดง (migrate จากฟิลด์เก่าอัตโนมัติถ้ายังไม่เคยแปลง)
   onEditLineChange();
   setColors(p.colors||'', 'edit');
@@ -1366,7 +1366,7 @@ async function saveEdit() {
   var drumWeight = parseFloat(document.getElementById('editDrumWeight').value) || 0;
   var platingType = document.getElementById('editPlatingType').value.trim();
   var areaDm2 = parseFloat(document.getElementById('editAreaDm2').value) || 0;
-  var thickUm = parseFloat(document.getElementById('editThickUm').value) || 0;
+  var thickUm = pmThickNorm(document.getElementById('editThickUm').value);
   var jigConfigs = _editJigConfigs.filter(function(r){ return (r.jig||'').trim() || r.pcsPerRack; })
     .map(function(r){ return { jig:(r.jig||'').trim(), pcsPerRack: r.pcsPerRack || 0 }; });
 
@@ -1518,7 +1518,14 @@ async function pmRestore() {
 // ── ไฟชุบโม่: V คงที่ 8, เวลาชุบคงที่ 55 นาที, A = พื้นที่รวมต่อโม่ × 0.8 A/dm² (ไม่เก็บลงฐานข้อมูล) ──
 var PM_VOLT = 8, PM_PLATE_MIN = 55;
 // ความหนาใช้เฉพาะค่าที่กำหนดใน Part Master (thickUm) — ไม่อ่านจาก Plating Type
-function pmThickSpec(p) { var t = Number(p.thickUm); return t > 0 ? t : 0; }
+// เก็บเป็นข้อความตามที่คีย์ (เช่น ≥8, >5, 8-15) — แสดงตามที่คีย์, ค่าที่ใช้คำนวณ = ค่าต่ำสุด (min) ในข้อความ
+function pmThickNorm(v) { return String(v||'').trim().replace(/\s+/g,' ').replace(/>=/g,'≥').replace(/–|—/g,'-'); }
+function pmThickText(p) { var t = p.thickUm; return (t === undefined || t === null || t === 0) ? '' : String(t); }
+function pmThickSpec(p) {   // ค่า min เป็นตัวเลข (µm) หรือ 0 ถ้าไม่ได้กำหนด
+  var m = pmThickText(p).match(/\d+(?:\.\d+)?/g);
+  if (!m) return 0;
+  return Math.min.apply(null, m.map(Number));
+}
 var PM_J = 0.8;   // A/dm² คงที่ — จำนวน/โม่ ปรับเองที่ น้ำหนัก/โม่
 function pmAreaCalc(p) {
   var dw = Number(p.drumWeight), wt = Number(p.weightPerPc), ar = Number(p.areaDm2);
@@ -1555,7 +1562,7 @@ function pmPrintForm() {
         '<td class="l">' + pmEsc(p.partNo) + '</td>' +
         '<td class="l">' + pmEsc(p.name) + '</td>' +
         '<td></td>' +
-        '<td>' + (pmThickSpec(p) || '') + '</td>' +
+        '<td>' + pmEsc(pmThickText(p)) + '</td>' +
         '<td>' + pmNum((Number(p.weightPerPc)||0)/1000, 4) + '</td>' +
         '<td>' + pmNum(ar, 3) + '</td>' +
         '<td>' + pmEsc(p.colors) + '</td>' +
@@ -1605,7 +1612,7 @@ function exportCSV() {
     var jigList = Array.isArray(p.jigConfigs) ? p.jigConfigs : [];
     if (!jigList.length && (p.jigSuggest || p.pcsPerRack)) jigList = [{jig:p.jigSuggest||'', pcsPerRack:p.pcsPerRack||''}];
     var jigText = jigList.map(function(r){ return (r.jig||'?')+':'+(r.pcsPerRack||'?'); }).join('; ');
-    rows.push([p.partNo,p.name||'',p.customer||'',p.colors||'',p.lineMain||'',p.lineBackup||'',p.drumWeight||'',jigText,p.weightPerPc||'',p.platingType||'',p.areaDm2||'',pmThickSpec(p)||'',PM_VOLT,(function(){ var c = pmAmpCalc(p); return c ? Math.round(c.amp) : ''; })(),PM_PLATE_MIN,p.note||'']);
+    rows.push([p.partNo,p.name||'',p.customer||'',p.colors||'',p.lineMain||'',p.lineBackup||'',p.drumWeight||'',jigText,p.weightPerPc||'',p.platingType||'',p.areaDm2||'',pmThickText(p),PM_VOLT,(function(){ var c = pmAmpCalc(p); return c ? Math.round(c.amp) : ''; })(),PM_PLATE_MIN,p.note||'']);
   });
   var csv = rows.map(function(r){ return r.map(function(c){ return '"'+(c+'').replace(/"/g,'""')+'"'; }).join(','); }).join('\n');
   var a = document.createElement('a');
