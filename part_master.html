@@ -297,16 +297,18 @@ if ('caches' in window) {
             <th>น้ำหนัก/โม่<br><span style="font-weight:400;font-size:9px;">(kg, B1/B2)</span></th>
             <th>จิ๊ก + ชิ้น/Rack<br><span style="font-weight:400;font-size:9px;">(R1, optional)</span></th>
             <th class="td-l">Plating Type<br><span style="font-weight:400;font-size:9px;">(สเปค)</span></th>
+            <th title="ความหนาขั้นต่ำตามสเปค (ช่องในฟอร์ม หรืออ่านจาก Plating Type) — ใช้คำนวณเวลาชุบและ Ah">ชุบหนา<br><span style="font-weight:400;font-size:9px;">(µm สเปค)</span></th>
             <th>พื้นที่<br><span style="font-weight:400;font-size:9px;">(dm²/ชิ้น)</span></th>
             <th title="แรงดันไฟชุบโม่ คงที่">V<br><span style="font-weight:400;font-size:9px;">(volt)</span></th>
             <th title="คำนวณที่ 0.8 A/dm² × พื้นที่รวมต่อโม่ (น้ำหนัก/โม่ ÷ น้ำหนัก/ชิ้น × พื้นที่/ชิ้น) · เขียว = อยู่ใน 110–150 A">A<br><span style="font-weight:400;font-size:9px;">(@0.8 A/dm²)</span></th>
-            <th>เวลาชุบ<br><span style="font-weight:400;font-size:9px;">(min)</span></th>
+            <th title="คำนวณจากความหนาผิวชุบที่ 0.8 A/dm²">เวลาชุบ<br><span style="font-weight:400;font-size:9px;">(min, auto)</span></th>
+            <th title="Ah ต่อโม่ = A × เวลา ÷ 60 ใช้ตั้งที่ AH meter">Ah<br><span style="font-weight:400;font-size:9px;">(/โม่)</span></th>
             <th>หมายเหตุ</th>
             <th></th>
           </tr>
         </thead>
         <tbody id="listBody">
-          <tr><td colspan="13" style="text-align:center;color:var(--text-muted);padding:24px;">กำลังโหลด...</td></tr>
+          <tr><td colspan="17" style="text-align:center;color:var(--text-muted);padding:24px;">กำลังโหลด...</td></tr>
         </tbody>
       </table>
     </div>
@@ -365,7 +367,11 @@ if ('caches' in window) {
     <div class="grid2">
       <div class="field" style="margin:0;">
         <label>Plating Type (สเปค) <span style="color:var(--text-muted);font-weight:400;">เช่น MFZn8-B (Cr3+) — optional</span></label>
-        <input type="text" id="addPlatingType" placeholder="MFZn8-B (Cr3+)">
+        <input type="text" id="addPlatingType" placeholder="MFZn8-B (Cr3+)" oninput="pmAutoThick('add')">
+      </div>
+      <div class="field" style="margin:0;">
+        <label>ความหนาผิวชุบ (µm) <span style="color:var(--text-muted);font-weight:400;">ขั้นต่ำตามสเปค — เติมจาก Plating Type ให้อัตโนมัติ แก้ได้</span></label>
+        <input type="number" id="addThickUm" oninput="this.dataset.auto=''" placeholder="เช่น 8" step="0.5" min="0" inputmode="decimal">
       </div>
       <div class="field" style="margin:0;">
         <label>พื้นที่ผิว (dm²) <span style="color:var(--text-muted);font-weight:400;">ต่อ 1 ชิ้น — optional</span></label>
@@ -584,7 +590,11 @@ if ('caches' in window) {
     <div class="grid2">
       <div class="field" style="margin:0;">
         <label>Plating Type (สเปค) <span style="color:var(--text-muted);font-weight:400;">เช่น MFZn8-B (Cr3+)</span></label>
-        <input type="text" id="editPlatingType">
+        <input type="text" id="editPlatingType" oninput="pmAutoThick('edit')">
+      </div>
+      <div class="field" style="margin:0;">
+        <label>ความหนาผิวชุบ (µm) <span style="color:var(--text-muted);font-weight:400;">ขั้นต่ำตามสเปค</span></label>
+        <input type="number" id="editThickUm" oninput="this.dataset.auto=''" step="0.5" min="0" inputmode="decimal">
       </div>
       <div class="field" style="margin:0;">
         <label>พื้นที่ผิว (dm²) <span style="color:var(--text-muted);font-weight:400;">ต่อ 1 ชิ้น</span></label>
@@ -758,7 +768,7 @@ function markDeleted(id) { var d=getDeleted(); d[id]=new Date().toISOString(); t
 function _ts(x){ return (x && (x.updatedAt||x.createdAt)) || ''; }
 // รวมข้อมูลเครื่องนี้กับ cloud ทีละรายการ (id เดียวกัน → เอาอันที่แก้ล่าสุด) — ไม่ให้เครื่องใดเขียนทับงานของอีกเครื่อง
 // ป้องกันค่าหายเงียบๆ: ถ้ารายการที่ "ใหม่กว่า" มีช่องว่าง/0 แต่รายการเก่ากว่ามีค่า → เก็บค่าเดิมไว้ (ยกเว้นผู้ใช้กดล้างค่าเองใน _clr)
-var _PROTECT = ['areaDm2','weightPerPc','drumWeight','platingType','lineMain','lineBackup','customer','colors','name','jigConfigs'];
+var _PROTECT = ['areaDm2','thickUm','weightPerPc','drumWeight','platingType','lineMain','lineBackup','customer','colors','name','jigConfigs'];
 function _isEmpty(v){ return v===undefined || v===null || v==='' || v===0 || (Array.isArray(v) && !v.length); }
 function _mergeRec(local, cloud) {
   var base = (_ts(local) > _ts(cloud)) ? local : cloud, other = (base === local) ? cloud : local;
@@ -936,7 +946,7 @@ function pmFilterParts(search, colorF) {
 function pmRenderRows(rows) {
   var tbody = document.getElementById('listBody');
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="13" style="text-align:center;color:var(--text-muted);padding:24px;">' +
+    tbody.innerHTML = '<tr><td colspan="17" style="text-align:center;color:var(--text-muted);padding:24px;">' +
       (parts.length ? 'ไม่พบชิ้นงาน — ลองเปลี่ยนคำค้นหา' : 'ยังไม่มีชิ้นงาน — ไปแท็บ "เพิ่มชิ้นงาน"') + '</td></tr>';
     return;
   }
@@ -963,15 +973,25 @@ function pmRenderRows(rows) {
     var platingCell = p.platingType
       ? '<td class="td-l" style="font-size:10px;">'+esc(p.platingType)+'</td>'
       : '<td style="color:var(--text-muted);">–</td>';
+    var _th = pmThickSpec(p), thickCell;
+    if (_th) {
+      thickCell = '<td title="สเปคขั้นต่ำ ' + _th + ' µm · เป้าเฉลี่ย ' + (+(_th*1.25).toFixed(1)) + ' µm (เผื่อ 25%) ที่ ' + PM_J + ' A/dm²" style="font-family:\'IBM Plex Mono\',monospace;font-weight:700;color:#7c3aed;">' + _th + '</td>';
+    } else thickCell = '<td style="color:var(--text-muted);">–</td>';
     var areaCell = p.areaDm2
-      ? '<td style="font-family:\'IBM Plex Mono\',monospace;font-weight:600;color:#7c3aed;">'+p.areaDm2.toFixed(2)+'</td>'
+      ? '<td style="font-family:\'IBM Plex Mono\',monospace;font-weight:600;color:#7c3aed;">'+(+p.areaDm2.toFixed(3))+'</td>'
       : '<td style="color:var(--text-muted);">–</td>';
     var _ac = pmAmpCalc(p);
     var vCell = '<td style="font-family:\'IBM Plex Mono\',monospace;font-weight:600;">' + PM_VOLT + '</td>';
     var aCell = _ac
       ? '<td title="' + _ac.pcs.toFixed(0) + ' ชิ้น/โม่ × ' + p.areaDm2 + ' dm² = ' + _ac.area.toFixed(1) + ' dm²" style="font-family:\'IBM Plex Mono\',monospace;font-weight:700;color:' + (_ac.amp >= PM_A_MIN && _ac.amp <= PM_A_MAX ? '#15803d' : '#b45309') + ';">' + Math.round(_ac.amp) + '</td>'
       : '<td style="color:var(--text-muted);">–</td>';
-    var tCell = '<td style="font-family:\'IBM Plex Mono\',monospace;font-weight:600;">' + PM_PLATE_MIN + '</td>';
+    var _pm = pmPlateMin(p), _ah = pmAh(p);
+    var tCell = _pm
+      ? '<td title="ความหนา ' + _th + ' µm ที่ ' + PM_J + ' A/dm² (ประสิทธิภาพ ' + Math.round(PM_EFF*100) + '%)" style="font-family:\'IBM Plex Mono\',monospace;font-weight:700;color:#0f766e;">' + _pm + '</td>'
+      : '<td title="ใส่ความหนาผิวชุบก่อน" style="color:var(--text-muted);font-size:10px;">ใส่ µm</td>';
+    var ahCell = _ah
+      ? '<td title="A × เวลา ÷ 60 — ตั้งที่ AH meter" style="font-family:\'IBM Plex Mono\',monospace;font-weight:700;">' + _ah + '</td>'
+      : '<td style="color:var(--text-muted);">–</td>';
     var lineCell = p.lineMain
       ? '<td style="white-space:nowrap;font-size:10px;"><span style="background:#dbeafe;color:#1e40af;padding:2px 6px;border-radius:6px;font-weight:700;">'+esc(p.lineMain)+'</span>'
         + (p.lineBackup ? ' <span style="background:#f1f5f9;color:#64748b;padding:2px 6px;border-radius:6px;" title="ไลน์สำรอง">+'+esc(p.lineBackup)+'</span>' : '')
@@ -983,7 +1003,7 @@ function pmRenderRows(rows) {
       '<td class="td-l" style="font-size:11px;color:var(--text-mid);">'+esc(p.customer||'–')+'</td>' +
       '<td style="white-space:nowrap;">'+colorBadges(p.colors)+'</td>' +
       lineCell +
-      wtCell + drumCell + rackCell + platingCell + areaCell + vCell + aCell + tCell +
+      wtCell + drumCell + rackCell + platingCell + thickCell + areaCell + vCell + aCell + tCell + ahCell +
       '<td class="td-l" style="font-size:10px;color:var(--text-muted);max-width:100px;overflow:hidden;text-overflow:ellipsis;">'+esc(p.note||'')+'</td>' +
       '<td style="white-space:nowrap;">' +
         ((currentRole==='admin'||currentRole==='operator') ? '<button onclick="openEdit(\''+p.id+'\')" style="background:#eff6ff;color:#1e40af;border:none;border-radius:6px;padding:2px 8px;font-size:10px;cursor:pointer;margin-right:3px;">✏️</button>' +
@@ -1120,6 +1140,7 @@ async function savePart() {
   var drumWeight = parseFloat(document.getElementById('addDrumWeight').value) || 0;
   var platingType = document.getElementById('addPlatingType').value.trim();
   var areaDm2 = parseFloat(document.getElementById('addAreaDm2').value) || 0;
+  var thickUm = parseFloat(document.getElementById('addThickUm').value) || 0;
   // กรองแถวจิ๊กที่กรอกว่างทั้งคู่ทิ้ง (คนกด + เพิ่มแถวแล้วไม่ได้กรอกอะไรเลย)
   var jigConfigs = _addJigConfigs.filter(function(r){ return (r.jig||'').trim() || r.pcsPerRack; })
     .map(function(r){ return { jig:(r.jig||'').trim(), pcsPerRack: r.pcsPerRack || 0 }; });
@@ -1132,10 +1153,10 @@ async function savePart() {
   var idx = parts.findIndex(function(p){ return normKey(p.partNo)===normKey(partNo); });
   var label = idx >= 0 ? ('✅ อัปเดต "'+partNo+'" สำเร็จ') : ('✅ เพิ่ม "'+partNo+'" สำเร็จ');
   var payload = { partNo:partNo, name:name, customer:cust, colors:colors, weightPerPc:wt, note:note,
-    lineMain:lineMain, lineBackup:lineBackup, drumWeight:drumWeight, platingType:platingType, areaDm2:areaDm2, jigConfigs:jigConfigs, updatedAt:new Date().toISOString() };
+    lineMain:lineMain, lineBackup:lineBackup, drumWeight:drumWeight, platingType:platingType, areaDm2:areaDm2, thickUm:thickUm, jigConfigs:jigConfigs, updatedAt:new Date().toISOString() };
   if (idx >= 0) {
     // ฟอร์มเพิ่ม: ช่องที่เว้นว่างห้ามไปล้างค่าเดิมของ P/No นี้ (เช่น พื้นที่ dm²)
-    ['areaDm2','weightPerPc','drumWeight','platingType','lineMain','lineBackup','customer','colors','name'].forEach(function(k){
+    ['areaDm2','thickUm','weightPerPc','drumWeight','platingType','lineMain','lineBackup','customer','colors','name'].forEach(function(k){
       if (_isEmpty(payload[k]) && !_isEmpty(parts[idx][k])) delete payload[k];
     });
     if (!jigConfigs.length) delete payload.jigConfigs;
@@ -1153,7 +1174,7 @@ async function savePart() {
   showToast('add', synced ? label : (label+' (⚠️ ยังไม่ขึ้น Firebase — บันทึกไว้ในเครื่องนี้เท่านั้น)'), synced ? 'ok' : 'err');
 
   // clear form
-  ['addPartNo','addName','addCustomer','addWeight','addNote','addDrumWeight','addPlatingType','addAreaDm2'].forEach(function(id){
+  ['addPartNo','addName','addCustomer','addWeight','addNote','addDrumWeight','addPlatingType','addAreaDm2','addThickUm'].forEach(function(id){
     var el = document.getElementById(id); if(el) el.value='';  });
   document.getElementById('addLineMain').value = '';
   document.getElementById('addLineBackup').value = '';
@@ -1322,6 +1343,7 @@ function openEdit(id) {
   document.getElementById('editDrumWeight').value= p.drumWeight|| '';
   document.getElementById('editPlatingType').value= p.platingType|| '';
   document.getElementById('editAreaDm2').value   = p.areaDm2    || '';
+  document.getElementById('editThickUm').value   = p.thickUm || pmThickUm(p.platingType) || '';
   setJigConfigs('edit', p); // ดึงแถวจิ๊กมาแสดง (migrate จากฟิลด์เก่าอัตโนมัติถ้ายังไม่เคยแปลง)
   onEditLineChange();
   setColors(p.colors||'', 'edit');
@@ -1347,6 +1369,7 @@ async function saveEdit() {
   var drumWeight = parseFloat(document.getElementById('editDrumWeight').value) || 0;
   var platingType = document.getElementById('editPlatingType').value.trim();
   var areaDm2 = parseFloat(document.getElementById('editAreaDm2').value) || 0;
+  var thickUm = parseFloat(document.getElementById('editThickUm').value) || 0;
   var jigConfigs = _editJigConfigs.filter(function(r){ return (r.jig||'').trim() || r.pcsPerRack; })
     .map(function(r){ return { jig:(r.jig||'').trim(), pcsPerRack: r.pcsPerRack || 0 }; });
 
@@ -1359,10 +1382,10 @@ async function saveEdit() {
   var dupIdx = parts.findIndex(function(p){ return p.partNo===newPartNo && p.id!==id; });
   if (dupIdx >= 0) { showToast('edit','P/No "'+newPartNo+'" ซ้ำกับรายการอื่น','err'); return; }
   var _old = parts[idx], _now = new Date().toISOString(), _clr = Object.assign({}, _old._clr || {});
-  var _nv = { areaDm2:areaDm2, weightPerPc:wt, drumWeight:drumWeight, platingType:platingType, name:name, customer:cust };
+  var _nv = { areaDm2:areaDm2, thickUm:thickUm, weightPerPc:wt, drumWeight:drumWeight, platingType:platingType, name:name, customer:cust };
   Object.keys(_nv).forEach(function(k){ if (_isEmpty(_nv[k]) && !_isEmpty(_old[k])) _clr[k] = _now; else delete _clr[k]; });
   parts[idx] = Object.assign({}, parts[idx], { _clr:_clr, partNo:newPartNo, name:name, customer:cust, colors:colors, weightPerPc:wt, note:note,
-    lineMain:lineMain, lineBackup:lineBackup, drumWeight:drumWeight, platingType:platingType, areaDm2:areaDm2, jigConfigs:jigConfigs, updatedAt:_now });
+    lineMain:lineMain, lineBackup:lineBackup, drumWeight:drumWeight, platingType:platingType, areaDm2:areaDm2, thickUm:thickUm, jigConfigs:jigConfigs, updatedAt:_now });
   // ล้างฟิลด์เก่าหลัง migrate เป็น jigConfigs แล้ว กันข้อมูลค้างซ้ำซ้อน
   delete parts[idx].pcsPerRack; delete parts[idx].jigSuggest;
 
@@ -1497,6 +1520,18 @@ async function pmRestore() {
 
 // ── ไฟชุบโม่: V คงที่, A คำนวณที่ 0.8 A/dm² × พื้นที่รวมต่อโม่, เวลาชุบคงที่ (ไม่เก็บลงฐานข้อมูล) ──
 var PM_VOLT = 8, PM_J = 0.8, PM_PLATE_MIN = 55, PM_A_MIN = 110, PM_A_MAX = 150;
+// ความหนาที่ได้จาก A/dm² × เวลา: Zn 1.22 g/Ah, ประสิทธิภาพกระแสอัลคาไลน์ซิงค์ ≈ 60%, ซิงค์ 1 µm บน 1 dm² = 0.0714 g
+var PM_EFF = 0.6, PM_ZN_GAH = 1.22, PM_ZN_G_UMDM2 = 0.0714;
+var PM_AVG_UM = PM_J * (PM_PLATE_MIN/60) * PM_ZN_GAH * PM_EFF / PM_ZN_G_UMDM2;   // ≈ 7.5 µm เฉลี่ย
+// เวลาชุบ (นาที) ที่ควรใช้ให้ทุกชิ้นได้ ≥ สเปค (เป้าเฉลี่ย = สเปค × 1.25 เผื่อความหนาไม่เท่ากันในโม่)
+function pmMinNeeded(um) { return Math.ceil(um * 1.25 * PM_ZN_G_UMDM2 * 60 / (PM_J * PM_ZN_GAH * PM_EFF) / 5) * 5; }
+function pmPlateMin(p) { var t = pmThickSpec(p); return t ? pmMinNeeded(t) : 0; }   // 0 = ยังไม่ระบุความหนา
+function pmAh(p) { var c = pmAmpCalc(p), m = pmPlateMin(p); return (c && m) ? Math.round(c.amp * m / 60) : 0; }
+function pmThickSpec(p) { var t = Number(p.thickUm); if (t > 0) return t; var x = Number(pmThickUm(p.platingType)); return x > 0 ? x : 0; }
+function pmAutoThick(pre) {
+  var t = document.getElementById(pre+'ThickUm'), v = pmThickUm((document.getElementById(pre+'PlatingType')||{}).value);
+  if (t && v && (!t.value || t.dataset.auto === '1')) { t.value = v; t.dataset.auto = '1'; }
+}
 function pmAmpCalc(p) {
   var dw = Number(p.drumWeight), wt = Number(p.weightPerPc), ar = Number(p.areaDm2);
   if (!(dw > 0 && wt > 0 && ar > 0)) return null;
@@ -1532,7 +1567,7 @@ function pmPrintForm() {
         '<td class="l">' + pmEsc(p.partNo) + '</td>' +
         '<td class="l">' + pmEsc(p.name) + '</td>' +
         '<td></td>' +
-        '<td>' + pmEsc(pmThickUm(p.platingType)) + '</td>' +
+        '<td>' + (pmThickSpec(p) || '') + '</td>' +
         '<td>' + pmNum((Number(p.weightPerPc)||0)/1000, 4) + '</td>' +
         '<td>' + pmNum(ar, 3) + '</td>' +
         '<td>' + pmEsc(p.colors) + '</td>' +
@@ -1542,7 +1577,7 @@ function pmPrintForm() {
         '<td>' + (jigArea ? jigArea.toFixed(1) : '') + '</td>' +
         '<td>' + amp + '</td>' +
         '<td>' + PM_VOLT + '</td>' +
-        '<td>' + PM_PLATE_MIN + '</td>' +
+        '<td>' + (pmPlateMin(p) || '') + '</td>' +
         '<td class="l">' + pmEsc(p.note) + '</td>' +
         '</tr>';
     }
@@ -1577,12 +1612,12 @@ function pmPrintForm() {
 }
 
 function exportCSV() {
-  var rows = [['P/No','ชื่อชิ้นงาน','ลูกค้า','สีที่ชุบ','ไลน์หลัก','ไลน์สำรอง','น้ำหนัก/โม่(kg)','จิ๊ก+ชิ้น/Rack','น้ำหนัก/ชิ้น(g)','Plating Type','พื้นที่(dm²)','V','A(@0.8A/dm²)','เวลาชุบ(min)','หมายเหตุ']];
+  var rows = [['P/No','ชื่อชิ้นงาน','ลูกค้า','สีที่ชุบ','ไลน์หลัก','ไลน์สำรอง','น้ำหนัก/โม่(kg)','จิ๊ก+ชิ้น/Rack','น้ำหนัก/ชิ้น(g)','Plating Type','พื้นที่(dm²)','ชุบหนา(µm)','V','A(@0.8A/dm²)','เวลาชุบ(min)','Ah/โม่','หมายเหตุ']];
   parts.forEach(function(p){
     var jigList = Array.isArray(p.jigConfigs) ? p.jigConfigs : [];
     if (!jigList.length && (p.jigSuggest || p.pcsPerRack)) jigList = [{jig:p.jigSuggest||'', pcsPerRack:p.pcsPerRack||''}];
     var jigText = jigList.map(function(r){ return (r.jig||'?')+':'+(r.pcsPerRack||'?'); }).join('; ');
-    rows.push([p.partNo,p.name||'',p.customer||'',p.colors||'',p.lineMain||'',p.lineBackup||'',p.drumWeight||'',jigText,p.weightPerPc||'',p.platingType||'',p.areaDm2||'',PM_VOLT,(function(){ var c = pmAmpCalc(p); return c ? Math.round(c.amp) : ''; })(),PM_PLATE_MIN,p.note||'']);
+    rows.push([p.partNo,p.name||'',p.customer||'',p.colors||'',p.lineMain||'',p.lineBackup||'',p.drumWeight||'',jigText,p.weightPerPc||'',p.platingType||'',p.areaDm2||'',pmThickSpec(p)||'',PM_VOLT,(function(){ var c = pmAmpCalc(p); return c ? Math.round(c.amp) : ''; })(),pmPlateMin(p)||'',pmAh(p)||'',p.note||'']);
   });
   var csv = rows.map(function(r){ return r.map(function(c){ return '"'+(c+'').replace(/"/g,'""')+'"'; }).join(','); }).join('\n');
   var a = document.createElement('a');
