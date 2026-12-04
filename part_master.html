@@ -269,12 +269,15 @@ if ('caches' in window) {
             <th>จิ๊ก + ชิ้น/Rack<br><span style="font-weight:400;font-size:9px;">(R1, optional)</span></th>
             <th class="td-l">Plating Type<br><span style="font-weight:400;font-size:9px;">(สเปค)</span></th>
             <th>พื้นที่<br><span style="font-weight:400;font-size:9px;">(dm²/ชิ้น)</span></th>
+            <th title="แรงดันไฟชุบโม่ คงที่">V<br><span style="font-weight:400;font-size:9px;">(volt)</span></th>
+            <th title="คำนวณที่ 1 A/dm² × พื้นที่รวมต่อโม่ (น้ำหนัก/โม่ ÷ น้ำหนัก/ชิ้น × พื้นที่/ชิ้น) · เขียว = อยู่ใน 110–150 A">A<br><span style="font-weight:400;font-size:9px;">(@1 A/dm²)</span></th>
+            <th>เวลาชุบ<br><span style="font-weight:400;font-size:9px;">(min)</span></th>
             <th>หมายเหตุ</th>
             <th></th>
           </tr>
         </thead>
         <tbody id="listBody">
-          <tr><td colspan="10" style="text-align:center;color:var(--text-muted);padding:24px;">กำลังโหลด...</td></tr>
+          <tr><td colspan="13" style="text-align:center;color:var(--text-muted);padding:24px;">กำลังโหลด...</td></tr>
         </tbody>
       </table>
     </div>
@@ -901,7 +904,7 @@ function renderList() {
 
   var tbody = document.getElementById('listBody');
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--text-muted);padding:24px;">' +
+    tbody.innerHTML = '<tr><td colspan="13" style="text-align:center;color:var(--text-muted);padding:24px;">' +
       (parts.length ? 'ไม่พบชิ้นงาน — ลองเปลี่ยนคำค้นหา' : 'ยังไม่มีชิ้นงาน — ไปแท็บ "เพิ่มชิ้นงาน"') + '</td></tr>';
     return;
   }
@@ -931,6 +934,12 @@ function renderList() {
     var areaCell = p.areaDm2
       ? '<td style="font-family:\'IBM Plex Mono\',monospace;font-weight:600;color:#7c3aed;">'+p.areaDm2.toFixed(2)+'</td>'
       : '<td style="color:var(--text-muted);">–</td>';
+    var _ac = pmAmpCalc(p);
+    var vCell = '<td style="font-family:\'IBM Plex Mono\',monospace;font-weight:600;">' + PM_VOLT + '</td>';
+    var aCell = _ac
+      ? '<td title="' + _ac.pcs.toFixed(0) + ' ชิ้น/โม่ × ' + p.areaDm2 + ' dm² = ' + _ac.area.toFixed(1) + ' dm²" style="font-family:\'IBM Plex Mono\',monospace;font-weight:700;color:' + (_ac.amp >= PM_A_MIN && _ac.amp <= PM_A_MAX ? '#15803d' : '#b45309') + ';">' + Math.round(_ac.amp) + '</td>'
+      : '<td style="color:var(--text-muted);">–</td>';
+    var tCell = '<td style="font-family:\'IBM Plex Mono\',monospace;font-weight:600;">' + PM_PLATE_MIN + '</td>';
     var lineCell = p.lineMain
       ? '<td style="white-space:nowrap;font-size:10px;"><span style="background:#dbeafe;color:#1e40af;padding:2px 6px;border-radius:6px;font-weight:700;">'+esc(p.lineMain)+'</span>'
         + (p.lineBackup ? ' <span style="background:#f1f5f9;color:#64748b;padding:2px 6px;border-radius:6px;" title="ไลน์สำรอง">+'+esc(p.lineBackup)+'</span>' : '')
@@ -942,7 +951,7 @@ function renderList() {
       '<td class="td-l" style="font-size:11px;color:var(--text-mid);">'+esc(p.customer||'–')+'</td>' +
       '<td style="white-space:nowrap;">'+colorBadges(p.colors)+'</td>' +
       lineCell +
-      wtCell + drumCell + rackCell + platingCell + areaCell +
+      wtCell + drumCell + rackCell + platingCell + areaCell + vCell + aCell + tCell +
       '<td class="td-l" style="font-size:10px;color:var(--text-muted);max-width:100px;overflow:hidden;text-overflow:ellipsis;">'+esc(p.note||'')+'</td>' +
       '<td style="white-space:nowrap;">' +
         ((currentRole==='admin'||currentRole==='operator') ? '<button onclick="openEdit(\''+p.id+'\')" style="background:#eff6ff;color:#1e40af;border:none;border-radius:6px;padding:2px 8px;font-size:10px;cursor:pointer;margin-right:3px;">✏️</button>' +
@@ -1454,13 +1463,21 @@ async function pmRestore() {
   } catch(e) { alert('กู้คืนไม่สำเร็จ: '+(e && e.message || e)); }
 }
 
+// ── ไฟชุบโม่: V คงที่, A คำนวณที่ 1 A/dm² × พื้นที่รวมต่อโม่, เวลาชุบคงที่ (ไม่เก็บลงฐานข้อมูล) ──
+var PM_VOLT = 8, PM_J = 1, PM_PLATE_MIN = 55, PM_A_MIN = 110, PM_A_MAX = 150;
+function pmAmpCalc(p) {
+  var dw = Number(p.drumWeight), wt = Number(p.weightPerPc), ar = Number(p.areaDm2);
+  if (!(dw > 0 && wt > 0 && ar > 0)) return null;
+  var pcs = dw * 1000 / wt, area = pcs * ar;
+  return { pcs: pcs, area: area, amp: area * PM_J };
+}
 function exportCSV() {
-  var rows = [['P/No','ชื่อชิ้นงาน','ลูกค้า','สีที่ชุบ','ไลน์หลัก','ไลน์สำรอง','น้ำหนัก/โม่(kg)','จิ๊ก+ชิ้น/Rack','น้ำหนัก/ชิ้น(g)','Plating Type','พื้นที่(dm²)','หมายเหตุ']];
+  var rows = [['P/No','ชื่อชิ้นงาน','ลูกค้า','สีที่ชุบ','ไลน์หลัก','ไลน์สำรอง','น้ำหนัก/โม่(kg)','จิ๊ก+ชิ้น/Rack','น้ำหนัก/ชิ้น(g)','Plating Type','พื้นที่(dm²)','V','A(@1A/dm²)','เวลาชุบ(min)','หมายเหตุ']];
   parts.forEach(function(p){
     var jigList = Array.isArray(p.jigConfigs) ? p.jigConfigs : [];
     if (!jigList.length && (p.jigSuggest || p.pcsPerRack)) jigList = [{jig:p.jigSuggest||'', pcsPerRack:p.pcsPerRack||''}];
     var jigText = jigList.map(function(r){ return (r.jig||'?')+':'+(r.pcsPerRack||'?'); }).join('; ');
-    rows.push([p.partNo,p.name||'',p.customer||'',p.colors||'',p.lineMain||'',p.lineBackup||'',p.drumWeight||'',jigText,p.weightPerPc||'',p.platingType||'',p.areaDm2||'',p.note||'']);
+    rows.push([p.partNo,p.name||'',p.customer||'',p.colors||'',p.lineMain||'',p.lineBackup||'',p.drumWeight||'',jigText,p.weightPerPc||'',p.platingType||'',p.areaDm2||'',PM_VOLT,(function(){ var c = pmAmpCalc(p); return c ? Math.round(c.amp) : ''; })(),PM_PLATE_MIN,p.note||'']);
   });
   var csv = rows.map(function(r){ return r.map(function(c){ return '"'+(c+'').replace(/"/g,'""')+'"'; }).join(','); }).join('\n');
   var a = document.createElement('a');
