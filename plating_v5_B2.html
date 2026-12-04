@@ -2026,11 +2026,11 @@ function _csEsc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, functi
 function chemStripRender() {
   var box = document.getElementById('chemStrip');
   if (!box) return;
-  var procs = [], recs = [], tprocs = [];
-  try { var _pl = qaLoadProcesses(); if (!_pl.length && window._qaRemoteProcs) _pl = window._qaRemoteProcs; var _isT = function(p){ return p.item === 'อุณหภูมิ'; }; tprocs = _pl.filter(_isT); procs = _pl.filter(function(p){ return !_isT(p) && qaShowOnEntry(p); }); recs = qaLoadRecords(); if (window._qaRemoteRecs && window._qaRemoteRecs.length) recs = qaMergeRecs(recs, window._qaRemoteRecs, window._qaRemoteDel); } catch(e) {}
+  var procs = [], recs = [];
+  try { var _pl = qaLoadProcesses(); if (!_pl.length && window._qaRemoteProcs) _pl = window._qaRemoteProcs; procs = _pl.filter(qaShowOnEntry); recs = qaLoadRecords(); if (window._qaRemoteRecs && window._qaRemoteRecs.length) recs = qaMergeRecs(recs, window._qaRemoteRecs, window._qaRemoteDel); } catch(e) {}
   if (!procs.length) { box.innerHTML = ''; return; }
   var today = isoDate(new Date());
-  var cells = '', miss = [], bad = [], _tUsed = {};
+  var cells = '', miss = [], bad = [];
   procs.forEach(function(p) {
     var mine = recs.filter(function(r){ return r.pid === p.id && r.date === today; }).sort(function(a,b){ return (b.ts||0) - (a.ts||0); });
     var r = mine[0], cls = 'r', txt = '–', tip = p.name + ' [' + p.item + '] — ยังไม่วิเคราะห์วันนี้';
@@ -2038,8 +2038,7 @@ function chemStripRender() {
     var _top = p.posNo ? 'Pos ' + p.posNo : (p.name || '');
     var _rng = (p.standard != null && String(p.standard).trim() !== '') ? String(p.standard).trim() : ((p.lcl != null && p.ucl != null && p.lcl !== '' && p.ucl !== '') ? (p.lcl + '-' + p.ucl) : '');
     if (_rng && p.unit && _rng.indexOf(p.unit) < 0 && !/[A-Za-z%\u0e00-\u0e7f]/.test(_rng)) _rng += ' ' + p.unit;
-    var _tpHtml = '';
-    if (p.posNo && !_tUsed[p.posNo]) { _tUsed[p.posNo] = 1; tprocs.forEach(function(tp){ if (tp.posNo !== p.posNo) return; var tr = recs.filter(function(x){ return x.pid === tp.id && x.date === today; }).sort(function(a,b){ return (b.ts||0) - (a.ts||0); })[0]; if (tr) { var tv = (tr.after != null && tr.after !== '') ? tr.after : tr.result; _tpHtml = '<div class="cs-tp">' + _csEsc(_csFmt(tv)) + '</div>'; } }); }
+    var _tpHtml = (p.hasTemp && r && r.temp != null && r.temp !== '') ? '<div class="cs-tp">' + _csEsc(_csFmt(r.temp)) + '</div>' : '';
     var lab = _csEsc(p.item) + (_rng ? '<div class="cs-r">(' + _csEsc(_rng) + ')</div>' : '');
     if (r) {
       var v = (r.after != null && r.after !== '') ? Number(r.after) : Number(r.result);
@@ -8595,6 +8594,7 @@ async function confirmJobOut() {
         <div class="field" style="margin:0;"><label>LCL</label><input type="number" id="qaEditLCL" step="0.01"></div>
       </div>
       <label style="display:flex;align-items:center;gap:8px;font-size:12px;margin:2px 0 10px;cursor:pointer;"><input type="checkbox" id="qaEditShowEntry" style="width:auto;"> แสดงช่องผลวิเคราะห์นี้ที่หน้ากรอกรายรอบ</label>
+      <label style="display:flex;align-items:center;gap:8px;font-size:12px;margin:2px 0 10px;cursor:pointer;"><input type="checkbox" id="qaEditHasTemp" style="width:auto;"> มีช่องบันทึกอุณหภูมิ (°C) ในรายการนี้</label>
       <div style="display:flex;gap:6px;">
         <button onclick="qaConfirmEditProcess()" style="flex:1;padding:9px;background:#b45309;color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;font-family:'IBM Plex Sans Thai',sans-serif;">✓ อัปเดต</button>
         <button onclick="qaDeleteProcess()" style="padding:9px 12px;background:#fef2f2;border:1.5px solid #fca5a5;border-radius:8px;font-size:12px;cursor:pointer;color:#9b2c2c;font-weight:600;">🗑 ลบ</button>
@@ -8629,6 +8629,14 @@ async function confirmJobOut() {
           <div style="font-size:9px;color:var(--blue-light);">หน่วย</div>
           <div id="qaInfoUnit" style="font-family:'IBM Plex Mono',monospace;font-size:16px;font-weight:700;color:#fff;"></div>
         </div>
+      </div>
+    </div>
+
+    <!-- ── อุณหภูมิ (เฉพาะ Process ที่ติ๊กมีช่องอุณหภูมิ) ── -->
+    <div id="qaTempRow" style="display:none;">
+      <div class="field">
+        <label>🌡 อุณหภูมิ (°C) · အပူချိန်</label>
+        <input type="number" id="qaTemp" placeholder="0.0" step="0.1" inputmode="decimal" style="font-size:20px;font-weight:700;text-align:center;">
       </div>
     </div>
 
@@ -8683,6 +8691,17 @@ async function confirmJobOut() {
     <div id="toast-qa" class="toast"></div>
   </div>
 
+<div id="qaTempModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9600;align-items:center;justify-content:center;padding:16px;">
+ <div style="background:#fff;border-radius:14px;max-width:340px;width:100%;padding:16px;">
+  <div style="font-weight:700;color:var(--navy);font-size:15px;">🌡 แก้ไขอุณหภูมิ · အပူချိန်ပြင်ရန်</div>
+  <div id="qaTempInfo" style="background:#f1f5f9;border-radius:8px;padding:8px 10px;font-size:12px;margin:10px 0;"></div>
+  <input type="number" id="qaTempEdit" step="0.1" inputmode="decimal" placeholder="°C" style="width:100%;padding:12px;border:1px solid var(--border);border-radius:8px;font-size:22px;font-weight:700;text-align:center;box-sizing:border-box;">
+  <div style="display:flex;gap:8px;margin-top:12px;">
+   <button onclick="qaCloseTemp()" style="flex:1;padding:11px;background:#fff;border:1.5px solid var(--border);border-radius:10px;font-weight:700;cursor:pointer;">ยกเลิก</button>
+   <button onclick="qaSaveTemp()" style="flex:2;padding:11px;background:var(--navy);color:#fff;border:none;border-radius:10px;font-weight:700;cursor:pointer;">💾 บันทึก · သိမ်းမည်</button>
+  </div>
+ </div>
+</div>
 <div id="qaFixModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9500;align-items:center;justify-content:center;padding:16px;">
  <div style="background:#fff;border-radius:14px;max-width:430px;width:100%;padding:16px;max-height:92vh;overflow:auto;">
   <div style="font-weight:700;color:var(--navy);font-size:15px;">🔧 บันทึกการแก้ไข / วัดซ้ำหลังแก้ไข</div>
@@ -8692,6 +8711,7 @@ async function confirmJobOut() {
   <div class="f"><label>ค่าผลวิเคราะห์หลังแก้ (<span id="qaFixUnit">-</span>) · ပြင်ပြီးရလဒ်</label><input type="number" id="qaFixResult" step="0.001" inputmode="decimal" oninput="qaFixCheck()" style="font-size:20px;font-weight:700;text-align:center;"></div>
   <div id="qaFixStatus" style="display:none;text-align:center;padding:7px;border-radius:8px;font-size:12px;font-weight:700;margin-bottom:8px;"></div>
   <div class="f"><label>หมายเหตุ / ข้อมูลการปรับเติม (สารที่เติม + ปริมาณ) · မှတ်ချက် (ထည့်သောဓာတုပစ္စည်းနှင့် ပမာဏ)</label><input type="text" id="qaFixNote" placeholder="เช่น เติมซิงค์ 2 kg แล้วกวน 30 นาที"></div>
+  <div class="f" id="qaFixTempWrap" style="display:none;"><label>🌡 อุณหภูมิ (°C) · အပူချိန်</label><input type="number" id="qaFixTemp" step="0.1" inputmode="decimal"></div>
   <div class="f"><label>ผู้บันทึกเดิม · မူလမှတ်တမ်းတင်သူ</label><input type="text" id="qaFixJudge"></div>
   <div class="f"><label>ผู้วัดซ้ำ · ပြန်တိုင်းသူ</label><input type="text" id="qaFixBy"></div>
   <div style="display:flex;gap:8px;margin-top:10px;">
@@ -8731,6 +8751,7 @@ async function confirmJobOut() {
             <th>Coeff</th>
             <th>Result (g/L)</th>
             <th>หน่วย</th>
+            <th>อุณหภูมิ (°C)</th>
             <th>UCL</th>
             <th>CL</th>
             <th>LCL</th>
@@ -8742,7 +8763,7 @@ async function confirmJobOut() {
           </tr>
         </thead>
         <tbody id="qaHistBody">
-          <tr><td colspan="15" style="text-align:center;color:var(--text-muted);padding:20px;">ยังไม่มีข้อมูล</td></tr>
+          <tr><td colspan="16" style="text-align:center;color:var(--text-muted);padding:20px;">ยังไม่มีข้อมูล</td></tr>
         </tbody>
       </table>
     </div>
@@ -9010,24 +9031,27 @@ async function qaFbLoadProcesses() {
       localStorage.setItem(QA_PROCESSES_KEY, JSON.stringify(data.processes));
       qaRenderProcessList && qaRenderProcessList();
     }
-    qaEnsureTempProcs();
+    qaMigrateTemp();
   } catch(e) { console.warn('qaFbLoadProcesses:', e.message); }
 }
-// เพิ่มรายการ "อุณหภูมิ" (บ่อต้มล้างไขมัน / บ่อชุบ) ให้อัตโนมัติ 1 ครั้ง — ไม่แตะรายการเดิม
-function qaEnsureTempProcs() {
+// อุณหภูมิ: ใส่ช่อง "อุณหภูมิ" ในรายการเดียวกับผลวิเคราะห์ (ต้มล้างไขมัน / โลหะซิงค์ในบ่อชุบ) — ทำซ้ำได้ ไม่ทับค่าที่ผู้ใช้ตั้งเอง
+function qaMigrateTemp() {
   try {
     var list = qaLoadProcesses();
     if (!list.length) return;
-    var add = [
-      { id:'p_temp1', name:'ล้างขี้มัน (Pos 2-4)', posNo:'2-4', tankVol:0, item:'อุณหภูมิ', standard:'50-70', unit:'°C', coeff:1, resultType:'direct', ucl:70, cl:60, lcl:50 },
-      { id:'p_temp2', name:'ชุบ (Pos 15-22)', posNo:'15-22', tankVol:0, item:'อุณหภูมิ', standard:'25-30', unit:'°C', coeff:1, resultType:'direct', ucl:30, cl:27.5, lcl:25 }
-    ].filter(function(t){ return !list.some(function(p){ return p.id === t.id; }); });
-    if (!add.length || localStorage.getItem('qa_temp_procs_v1') === 'done') return;
-    qaSaveProcesses(list.concat(add));
-    localStorage.setItem('qa_temp_procs_v1', 'done');
+    var changed = false;
+    var out = list.filter(function(p){ if (p.id === 'p_temp1' || p.id === 'p_temp2') { changed = true; return false; } return true; });
+    out.forEach(function(p){
+      if (p.hasTemp !== undefined) return;
+      var nm = p.name || '', it = p.item || '';
+      var yes = /ล้างขี้มัน|ต้มล้าง/.test(nm) || (/ชุบ/.test(nm) && /โลหะซิงค์/.test(it)) || p.id === 'p4' || p.id === 'p6' || p.id === 'p1';
+      if (yes && !/โซดาไฟ/.test(it)) { p.hasTemp = true; changed = true; }
+    });
+    if (!changed) return;
+    qaSaveProcesses(out);
     try { qaRenderProcessList && qaRenderProcessList(); } catch(e){}
     try { qaFbSaveProcesses(); } catch(e){}
-  } catch(e) { console.warn('qaEnsureTempProcs:', e.message); }
+  } catch(e) { console.warn('qaMigrateTemp:', e.message); }
 }
 
 
@@ -9035,18 +9059,16 @@ function qaEnsureTempProcs() {
 (function qaInitDefaults() {
   if (qaLoadProcesses().length > 0) return;
   var defaults = [
-    { id:'p1', name:'ล้างขี้มัน (Pos 2-4)',       posNo:'2-4',   tankVol:990,   item:'AP 100',    standard:'50-60 g/L',  unit:'g/L', coeff:7.3,   resultType:'titration', ucl:60,   cl:55,   lcl:50  },
+    { id:'p1', hasTemp:true, name:'ล้างขี้มัน (Pos 2-4)',       posNo:'2-4',   tankVol:990,   item:'AP 100',    standard:'50-60 g/L',  unit:'g/L', coeff:7.3,   resultType:'titration', ucl:60,   cl:55,   lcl:50  },
     { id:'p2', name:'กัดกรด (Pos 7-8)',            posNo:'7-8',   tankVol:660,   item:'กรดเกลือ 35%', standard:'10-12%',  unit:'%',   coeff:3.12,  resultType:'titration', ucl:12,   cl:11,   lcl:10  },
     { id:'p3', name:'ช็อตไฟฟ้าด่าง (Pos 11-12)',  posNo:'11-12', tankVol:660,   item:'EP-91',      standard:'60-80 g/L',  unit:'g/L', coeff:2.97,  resultType:'titration', ucl:80,   cl:70,   lcl:60  },
-    { id:'p4', name:'ชุบนิเกิลยาในดึงซิงค์ (Pos 15-22)', posNo:'15-22', tankVol:3130, item:'โลหะซิงค์', standard:'8-14 g/L', unit:'g/L', coeff:3.265, resultType:'titration', ucl:14,   cl:11,   lcl:8   },
+    { id:'p4', hasTemp:true, name:'ชุบนิเกิลยาในดึงซิงค์ (Pos 15-22)', posNo:'15-22', tankVol:3130, item:'โลหะซิงค์', standard:'8-14 g/L', unit:'g/L', coeff:3.265, resultType:'titration', ucl:14,   cl:11,   lcl:8   },
     { id:'p5', name:'ชุบนิเกิลยาในดึงซิงค์ (Pos 15-22)', posNo:'15-22', tankVol:3130, item:'โซดาไฟ',    standard:'100-140 g/L',unit:'g/L', coeff:8,     resultType:'titration', ucl:140,  cl:120,  lcl:100 },
-    { id:'p6', name:'ชุบ (บ่อหมัก Pos 22)',        posNo:'22',    tankVol:1260,  item:'โลหะซิงค์', standard:'30-60 g/L',  unit:'g/L', coeff:3.265, resultType:'titration', ucl:60,   cl:45,   lcl:30  },
+    { id:'p6', hasTemp:true, name:'ชุบ (บ่อหมัก Pos 22)',        posNo:'22',    tankVol:1260,  item:'โลหะซิงค์', standard:'30-60 g/L',  unit:'g/L', coeff:3.265, resultType:'titration', ucl:60,   cl:45,   lcl:30  },
     { id:'p7', name:'ชุบ (บ่อหมัก Pos 22)',        posNo:'22',    tankVol:1260,  item:'โซดาไฟ',    standard:'120-160 g/L',unit:'g/L', coeff:8,     resultType:'titration', ucl:160,  cl:140,  lcl:120 },
     { id:'p8', name:'โครมาติ้ง วงสีน้ำเงิน',      posNo:'',      tankVol:0,     item:'pH',         standard:'1.8-2.5',    unit:'pH',  coeff:1,     resultType:'direct',    ucl:2.50, cl:2.10, lcl:1.75},
     { id:'p9', name:'โครมาติ้ง วงสีดำ',           posNo:'',      tankVol:0,     item:'pH',         standard:'2.0-2.5',    unit:'pH',  coeff:1,     resultType:'direct',    ucl:2.45, cl:2.20, lcl:2.00},
     { id:'p10',name:'กาวโตไคเซอร์สุ้นน้ำ',        posNo:'',      tankVol:0,     item:'pH',         standard:'1.0-1.8',    unit:'pH',  coeff:1,     resultType:'direct',    ucl:1.60, cl:1.40, lcl:1.00},
-    { id:'p_temp1', name:'ล้างขี้มัน (Pos 2-4)', posNo:'2-4', tankVol:0, item:'อุณหภูมิ', standard:'50-70', unit:'°C', coeff:1, resultType:'direct', ucl:70, cl:60, lcl:50 },
-    { id:'p_temp2', name:'ชุบ (Pos 15-22)', posNo:'15-22', tankVol:0, item:'อุณหภูมิ', standard:'25-30', unit:'°C', coeff:1, resultType:'direct', ucl:30, cl:27.5, lcl:25 },
   ];
   qaSaveProcesses(defaults);
 })();
@@ -9080,12 +9102,14 @@ function qaOnProcessSelect() {
   document.getElementById('qaResult').value = '';
   document.getElementById('qaCalcDisplay') && (document.getElementById('qaCalcDisplay').textContent = '–');
   document.getElementById('qaResultStatus').style.display = 'none';
+  var _tr = document.getElementById('qaTempRow'); if (_tr) { _tr.style.display = 'none'; document.getElementById('qaTemp').value = ''; }
 
   if (!pid) { info.style.display='none'; titrRow.style.display='none'; unitLbl.textContent='-'; return; }
   var procs = qaLoadProcesses();
   var p = procs.find(function(x){return x.id===pid;});
   if (!p) { info.style.display='none'; return; }
 
+  if (_tr && p.hasTemp) _tr.style.display = 'block';
   document.getElementById('qaInfoUCL').textContent    = p.ucl;
   document.getElementById('qaInfoCL').textContent     = p.cl;
   document.getElementById('qaInfoLCL').textContent    = p.lcl;
@@ -9219,6 +9243,7 @@ function qaOpenEditProcess() {
   document.getElementById('qaEditCL').value  = p.cl;
   document.getElementById('qaEditLCL').value = p.lcl;
   var _se = document.getElementById('qaEditShowEntry'); if (_se) _se.checked = qaShowOnEntry(p);
+  var _ht = document.getElementById('qaEditHasTemp'); if (_ht) _ht.checked = !!p.hasTemp;
   document.getElementById('qaEditProcessForm').style.display = 'block';
   document.getElementById('qaEditProcessForm').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
@@ -9242,6 +9267,7 @@ function qaConfirmEditProcess() {
     cl:   parseFloat(document.getElementById('qaEditCL').value) || 0,
     lcl:  parseFloat(document.getElementById('qaEditLCL').value) || 0,
     showEntry: !!(document.getElementById('qaEditShowEntry')||{checked:true}).checked,
+    hasTemp: !!(document.getElementById('qaEditHasTemp')||{checked:false}).checked,
   };
   qaSaveProcesses(procs);
   qaFbSaveProcesses(); // sync ขึ้น Firebase
@@ -9270,6 +9296,7 @@ function qaAddRecord() {
   var pid    = document.getElementById('qaProcess').value;
   var result = parseFloat(document.getElementById('qaResult').value);
   var titr   = parseFloat(document.getElementById('qaTitration').value);
+  var tempV  = parseFloat((document.getElementById('qaTemp')||{}).value);
   var judge  = document.getElementById('qaJudge').value.trim();
   var note   = document.getElementById('qaNote').value.trim();
 
@@ -9287,6 +9314,7 @@ function qaAddRecord() {
     pid: pid, processName: p.name, posNo: p.posNo||'', item: p.item, standard: p.standard||'',
     unit: p.unit, coeff: p.coeff||1, resultType: p.resultType||'direct',
     titration: isNaN(titr) ? null : titr,
+    temp: (p.hasTemp && !isNaN(tempV)) ? tempV : null,
     result: result,
     ucl: p.ucl, cl: p.cl, lcl: p.lcl,
     status: qaGetStatus(result, p),
@@ -9302,6 +9330,7 @@ function qaAddRecord() {
   document.getElementById('qaResult').value = '';
   document.getElementById('qaNote').value = '';
   document.getElementById('qaTitration') && (document.getElementById('qaTitration').value = '');
+  document.getElementById('qaTemp') && (document.getElementById('qaTemp').value = '');
   document.getElementById('qaCalcDisplay') && (document.getElementById('qaCalcDisplay').textContent = '–');
   document.getElementById('qaResultStatus').style.display = 'none';
   qaToast(rec.status==='OK' ? '✅ บันทึกสำเร็จ' : '✅ บันทึกแล้ว — ค่าออกนอกช่วง กรุณาปรับเติมแล้วกด ⚠ รอแก้ไข เพื่อวัดซ้ำ · တန်ဖိုး ကန့်သတ်ချက်ပြင်ပ — ပြင်ပြီး ပြန်တိုင်းပါ', true);
@@ -9376,10 +9405,13 @@ function qaRenderHistory() {
   document.getElementById('qaTotalCount').textContent = recs.length;
   var tbody = document.getElementById('qaHistBody');
   if (!recs.length) {
-    tbody.innerHTML = '<tr><td colspan="15" style="text-align:center;color:var(--text-muted);padding:20px;">ยังไม่มีข้อมูล</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="16" style="text-align:center;color:var(--text-muted);padding:20px;">ยังไม่มีข้อมูล</td></tr>';
     return;
   }
+  var _pm = {}; try { qaLoadProcesses().forEach(function(p){ _pm[p.id] = p; }); } catch(e){}
   tbody.innerHTML = recs.map(function(r){
+    var _cap = (_pm[r.pid] && _pm[r.pid].hasTemp) || (r.temp != null && r.temp !== '');
+    var tempCell = _cap ? ('<td style="white-space:nowrap;"><b style="color:var(--navy);">' + ((r.temp != null && r.temp !== '') ? r.temp : '—') + '</b> <button class="qa-edbtn" title="แก้ไขอุณหภูมิ" onclick="qaOpenTemp(\''+r.id+'\')">✏️</button></td>') : '<td style="color:#9ca3af;">—</td>';
     var sc = r.status==='OK'?'#e0f4ef':r.status==='HIGH'?'#fef2f2':'#fffbeb';
     var tc = r.status==='OK'?'#065f46':r.status==='HIGH'?'#9b2c2c':'#b45309';
     var sl = r.status==='OK'?'✅ IN':r.status==='HIGH'?'🔴 HIGH':'🟡 LOW';
@@ -9393,6 +9425,7 @@ function qaRenderHistory() {
       +'<td style="font-size:10px;color:var(--text-muted);">'+coeffCell+'</td>'
       +'<td style="font-weight:800;font-size:14px;color:var(--navy);">'+r.result.toFixed(3)+'</td>'
       +'<td>'+r.unit+'</td>'
+      +tempCell
       +'<td style="color:#9b2c2c;">'+r.ucl+'</td>'
       +'<td style="color:#2e75b6;">'+r.cl+'</td>'
       +'<td style="color:#b45309;">'+r.lcl+'</td>'
@@ -9532,6 +9565,24 @@ function qaPendRefresh(){
   box.style.display = 'block';
 }
 
+var _qaTempId = null;
+function qaOpenTemp(id){
+  var r = qaLoadRecords().find(function(x){ return x.id === id; }); if (!r) return;
+  _qaTempId = id;
+  document.getElementById('qaTempInfo').innerHTML = '<b>' + r.date + ' ' + (r.shift||'') + '</b> · ' + r.processName + ' · ' + r.item;
+  document.getElementById('qaTempEdit').value = (r.temp != null) ? r.temp : '';
+  document.getElementById('qaTempModal').style.display = 'flex';
+}
+function qaCloseTemp(){ document.getElementById('qaTempModal').style.display = 'none'; _qaTempId = null; }
+function qaSaveTemp(){
+  if (!_qaTempId) return;
+  var recs = qaLoadRecords(), i = recs.findIndex(function(x){ return x.id === _qaTempId; }); if (i < 0) return;
+  var v = parseFloat(document.getElementById('qaTempEdit').value);
+  recs[i].temp = isNaN(v) ? null : v; recs[i].updatedAt = Date.now();
+  qaSaveRecords(recs); qaFbSaveRecords();
+  qaCloseTemp(); qaRenderHistory(); qaPendRefresh();
+  qaToast('✅ บันทึกอุณหภูมิแล้ว · သိမ်းပြီး', true);
+}
 var _qaFixId = null, _qaFixRec = null;
 function qaOpenFix(id){
   var r = qaLoadRecords().find(function(x){ return x.id === id; }); if (!r) return;
@@ -9543,6 +9594,10 @@ function qaOpenFix(id){
   f('qaFixTitrWrap').style.display = (r.resultType === 'titration') ? '' : 'none';
   f('qaFixTitr').value = (r.afterTitr != null) ? r.afterTitr : '';
   f('qaFixResult').value = (r.after != null) ? r.after : '';
+  var _pp = null; try { _pp = qaLoadProcesses().find(function(p){ return p.id === r.pid; }); } catch(e){}
+  var _cap = (_pp && _pp.hasTemp) || r.temp != null;
+  f('qaFixTempWrap').style.display = _cap ? '' : 'none';
+  f('qaFixTemp').value = (r.temp != null) ? r.temp : '';
   f('qaFixNote').value = r.note || '';
   f('qaFixJudge').value = r.judge || '';
   var lastBy = ''; try { lastBy = localStorage.getItem('qa_last_by') || ''; } catch(e){}
@@ -9579,6 +9634,8 @@ function qaSaveFix(){
   var x = recs[i];
   x.after = v; x.afterTitr = isNaN(t) ? null : t; x.afterStatus = qaGetStatus(v, x);
   x.afterBy = by; x.afterTs = Date.now();
+  var _tv = parseFloat(document.getElementById('qaFixTemp').value);
+  if (document.getElementById('qaFixTempWrap').style.display !== 'none') x.temp = isNaN(_tv) ? null : _tv;
   x.note = note; x.judge = document.getElementById('qaFixJudge').value.trim();
   x.updatedAt = Date.now();
   qaSaveRecords(recs); qaFbSaveRecords();
