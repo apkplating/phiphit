@@ -11092,7 +11092,13 @@ function mcViewRecord(id) {
   document.getElementById('mcDate').value = rec.date;
   mcLoadDateRecord();
   tab('mcheck');
-  window.scrollTo({top:0,behavior:'smooth'});
+  setTimeout(function() {
+    var d = document.getElementById('mcDate');
+    var t = d && (d.closest('.card') || d.parentElement);
+    if (t && t.scrollIntoView) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else window.scrollTo({ top: 0, behavior: 'smooth' });
+    try { showToast('mcheck', '✏️ เปิดใบตรวจวันที่ ' + rec.date + ' — แก้ไขแล้วกดบันทึก', 'ok'); } catch(e){}
+  }, 120);
 }
 
 // ── พิมพ์ / Export PDF (เปิดหน้าต่างพิมพ์ → เลือก Save as PDF) ──
