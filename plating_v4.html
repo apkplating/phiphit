@@ -8866,7 +8866,7 @@ async function confirmJobOut() {
   <div class="card">
     <div class="card-label" style="margin-bottom:8px;">✏️ บันทึกผลตรวจวันนี้</div>
     <button class="btn btn-outline" style="margin-bottom:12px;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:700;" onclick="mcOpenEditList()">⚙️ แก้ไข / ลบ / เพิ่มหัวข้อตรวจสอบ</button>
-    <button class="btn btn-outline" style="margin-bottom:12px;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:700;" onclick="mcChgOpenEdit()">🔄 ตั้งค่ารอบเปลี่ยนน้ำล้าง/น้ำยา · ရေဆေး/ဓာတုပစ္စည်း လဲရန်သတ်မှတ်ခြင်း</button>
+    <button class="btn btn-outline" style="margin-bottom:12px;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:700;" onclick="mcChgOpenEdit()">🔄 ตั้งค่ารอบเปลี่ยนน้ำล้าง/น้ำยา/อุปกรณ์ · လဲလှယ်ရန်အချိန်သတ်မှတ်ခြင်း</button>
     <div class="grid2" style="margin-bottom:10px;">
       <div class="field" style="margin:0;">
         <label>วันที่ตรวจสอบ</label>
@@ -10296,7 +10296,7 @@ function mcChgLoad() {
   mcChgLoaded = true;
   try {
     var d = JSON.parse(localStorage.getItem(MC_CHG_KEY) || 'null');
-    if (d && Array.isArray(d.list)) { mcChg = d.list; mcChgAt = d.at || ''; mcChgLog = Array.isArray(d.log) ? d.log : []; return; }
+    if (d && Array.isArray(d.list)) { mcChg = d.list; mcChgAt = d.at || ''; mcChgLog = Array.isArray(d.log) ? d.log : []; mcChgMigrateAll(); return; }
   } catch(e){}
   mcChg = []; mcChgAt = ''; mcChgLog = [];
 }
@@ -10304,7 +10304,7 @@ function mcChgSave() { try { localStorage.setItem(MC_CHG_KEY, JSON.stringify({ a
 function mcChgMergeRemote(d) {
   if (!mcChgLoaded) mcChgLoad();
   if (d && Array.isArray(d.chg) && String(d.chgAt||'') > String(mcChgAt||'')) {
-    mcChg = d.chg; mcChgAt = d.chgAt; mcChgLog = Array.isArray(d.chgLog) ? d.chgLog : []; mcChgSave();
+    mcChg = d.chg; mcChgAt = d.chgAt; mcChgLog = Array.isArray(d.chgLog) ? d.chgLog : []; mcChgMigrateAll(); mcChgSave();
   }
 }
 function _mcDn(iso) { var p = String(iso||'').split('-'); if (p.length < 3) return NaN; return Math.floor(Date.UTC(+p[0], +p[1]-1, +p[2]) / 86400000); }
@@ -10322,30 +10322,68 @@ function _mcThaiShort(iso) {
   return (+p[2]) + ' ' + (m[+p[1]-1]||'');
 }
 // สถานะของบ่อ ณ วันที่ D (นับจากผลที่บันทึกในวันก่อนหน้า D + วันที่ตั้งค่าเริ่มต้น)
+// ── รอบเปลี่ยนถ่าย (แบบใหม่): ความถี่ = ทุกวัน | เลือกวัน | ทุก N วัน/สัปดาห์/เดือน/ปี · นับต่ออัตโนมัติหลังวันเริ่มบังคับใช้ ──
+function _mcAddDays(iso, n) { var p = String(iso||'').split('-'); if (p.length < 3) return ''; var d = new Date(Date.UTC(+p[0], +p[1]-1, +p[2] + (+n))); return d.getUTCFullYear() + '-' + ('0'+(d.getUTCMonth()+1)).slice(-2) + '-' + ('0'+d.getUTCDate()).slice(-2); }
+function _mcAddPeriod(iso, n, u) { n = +n || 1; if (u === 'w') return _mcAddDays(iso, 7*n); if (u === 'm') return _mcAddMonths(iso, n); if (u === 'y') return _mcAddMonths(iso, 12*n); return _mcAddDays(iso, n); }
+function _mcWd(iso) { var p = String(iso||'').split('-'); return new Date(Date.UTC(+p[0], +p[1]-1, +p[2])).getUTCDay(); }
+var MC_WD = ['อา','จ','อ','พ','พฤ','ศ','ส'];
+function _mcFmtDMY(iso) { var p = String(iso||'').split('-'); return p.length < 3 ? (iso||'') : (p[2] + '/' + p[1] + '/' + p[0]); }
+function mcChgFreqLabel(it) {
+  if (it.ft === 'daily') return 'ทุกวัน';
+  if (it.ft === 'days') return 'ทุกวัน ' + (it.fd || []).slice().sort(function(a,b){ return a-b; }).map(function(d){ return MC_WD[d]; }).join('/');
+  var u = { d:'วัน', w:'สัปดาห์', m:'เดือน', y:'ปี' }[it.fu] || 'วัน';
+  return 'ทุก ' + (+it.fn || 1) + ' ' + u;
+}
+function mcChgRule(it) { return (it.task ? it.task + ' · ' : '') + mcChgFreqLabel(it); }
+// แปลงรายการแบบเก่า (intervalDays / lifeMonths) → แบบใหม่ — คง id เดิมไว้เพื่อให้ผลที่เคยติ๊กยังตรงกัน
+function mcChgMigrateList(list) {
+  var out = [], changed = false, today = isoDate(new Date());
+  (list || []).forEach(function(it) {
+    if (it.ft) { out.push(it); return; }
+    changed = true;
+    var iv = +it.intervalDays || 0, lf = +it.lifeMonths || 0, lastC = it.lastC || today, lastN = it.lastN || it.lastC || today;
+    var base = { name: it.name, nameMy: it.nameMy || '', pos: it.pos || '', active: it.active !== false };
+    if (iv > 0) out.push(Object.assign({ id: it.id, task: 'เปลี่ยนถ่าย', ft: iv === 1 ? 'daily' : 'every', fn: iv, fu: 'd', start: lastC, baseDone: lastC }, base));
+    if (lf > 0) out.push(Object.assign({ id: iv > 0 ? it.id + '-n' : it.id, aliasId: iv > 0 ? it.id : '', task: 'เปลี่ยนใหม่ทั้งบ่อ', ft: 'every', fn: lf, fu: 'm', start: lastN, baseDone: lastN }, base));
+    if (!iv && !lf) out.push(Object.assign({ id: it.id, task: '', ft: 'daily', fn: 1, fu: 'd', start: lastC, baseDone: lastC }, base, { active: false }));
+  });
+  return { list: out, changed: changed };
+}
+function mcChgMigrateAll() {
+  var r = mcChgMigrateList(mcChg);
+  if (r.changed) { mcChg = r.list; mcChgSave(); }
+}
+function _mcChgVal(r, it) {
+  var v = r.chg && r.chg[it.id];
+  if (!v && it.aliasId && r.chg && r.chg[it.aliasId] === 'N') v = 'N';
+  return v || '';
+}
+// สถานะของรายการ ณ วันที่ D (นับจากผลที่บันทึกในวันก่อนหน้า D + วันเริ่มบังคับใช้)
 function mcChgState(it, D) {
-  var iv = +it.intervalDays || 0, lf = +it.lifeMonths || 0;
-  var lastC = it.lastC || '', lastN = it.lastN || it.lastC || '';
+  var start = it.start || '', last = '';
   (mcRecords || []).forEach(function(r) {
     if (!r || !r.date || r.date >= D || !r.chg) return;
-    var v = r.chg[it.id];
-    if (v === 'C' || v === 'N') { if (r.date > lastC) lastC = r.date; }
-    if (v === 'N') { if (r.date > lastN) lastN = r.date; }
+    var v = _mcChgVal(r, it);
+    if ((v === 'C' || v === 'N') && r.date > last) last = r.date;
   });
-  var st = { lastC: lastC, lastN: lastN, dueC: false, dueN: false, daysC: 0, overC: 0, overN: 0 };
-  if (iv > 0 && lastC) {
-    st.daysC = _mcDn(D) - _mcDn(lastC);
-    st.dueC = st.daysC >= iv;
-    st.overC = st.daysC - iv;
+  if (it.baseDone && it.baseDone > last) last = it.baseDone;
+  if (start && last && last < start) last = '';
+  var st = { last: last, due: false, next: '', over: 0 };
+  if (start && D < start) { st.next = start; return st; }
+  if (it.ft === 'days') {
+    var ds = it.fd || [];
+    st.due = ds.indexOf(_mcWd(D)) !== -1;
+    var x = D; for (var k = 0; k < 8 && !(ds.indexOf(_mcWd(x)) !== -1); k++) x = _mcAddDays(x, 1);
+    st.next = ds.length ? x : '';
+    return st;
   }
-  if (lf > 0 && lastN) {
-    var due = _mcAddMonths(lastN, lf);
-    st.dueN = !!due && D >= due;
-    st.overN = st.dueN ? (_mcDn(D) - _mcDn(due)) : 0;
-    st.dueDateN = due;
-  }
+  if (it.ft === 'daily') { st.next = last ? _mcAddDays(last, 1) : (start || D); }
+  else { st.next = last ? _mcAddPeriod(last, it.fn, it.fu) : (start || D); }
+  st.due = !!st.next && D >= st.next;
+  st.over = st.due ? (_mcDn(D) - _mcDn(st.next)) : 0;
   return st;
 }
-// บ่อที่ต้องแสดงในวันที่ D = ถึงรอบ หรือ ถูกติ๊กไว้ในวันนั้นแล้ว
+// รายการที่ต้องแสดงในวันที่ D = ถึงกำหนด หรือ ถูกติ๊กไว้ในวันนั้นแล้ว
 function mcChgRows(D, rec) {
   if (!mcChgLoaded) mcChgLoad();
   var out = [];
@@ -10353,7 +10391,7 @@ function mcChgRows(D, rec) {
     if (it.active === false) return;
     var st = mcChgState(it, D);
     var cur = (rec && rec.chg && rec.chg[it.id]) || '';
-    if (st.dueC || st.dueN || cur) out.push({ it: it, st: st, cur: cur });
+    if (st.due || cur) out.push({ it: it, st: st, cur: cur });
   });
   return out;
 }
@@ -10366,7 +10404,7 @@ function mcChgGateHtml() {
     var rows = mcChgPending(mcGateToday());
     if (!rows.length) return '';
     var names = rows.map(function(x){ return mcEsc(x.it.name) + (x.it.pos ? ' (Pos ' + mcEsc(x.it.pos) + ')' : ''); }).join(', ');
-    return '<div class="mcg-s" style="opacity:1;color:#fde68a;font-weight:700;">🔄 ถึงรอบเปลี่ยนน้ำล้าง/น้ำยา ' + rows.length + ' บ่อ: ' + names + ' — ไปติ๊กที่แท็บตรวจเครื่องจักร</div>' +
+    return '<div class="mcg-s" style="opacity:1;color:#fde68a;font-weight:700;">🔄 ถึงกำหนดเปลี่ยนน้ำล้าง/น้ำยา/อุปกรณ์ ' + rows.length + ' รายการ: ' + names + ' — ไปติ๊กที่แท็บตรวจเครื่องจักร</div>' +
            '<div class="mcg-s" style="opacity:1;color:#fde68a;">🔄 ရေဆေး/ဓာတုပစ္စည်း လဲရန်အချိန်ရောက်သော ကန် ' + rows.length + ' ခု</div>';
   } catch(e) { return ''; }
 }
@@ -10384,34 +10422,31 @@ function mcChgBlockHtml() {
     var why = (rec && rec.chgWhy) || {};
     var by = (rec && rec.chgBy) || {};
     function btn(id, val, label, color, cur) {
-      var sel = cur === val;
-      return '<button type="button" onclick="mcSetChg(&quot;' + id + '&quot;,&quot;' + val + '&quot;)" style="font-family:inherit;font-size:11px;font-weight:700;padding:5px 9px;border-radius:7px;border:1.5px solid ' + color + ';background:' + (sel ? color : '#fff') + ';color:' + (sel ? '#fff' : color) + ';cursor:pointer;">' + label + '</button>';
+      var sel = cur === val || (val === 'C' && cur === 'N');
+      return '<button type="button" onclick="mcSetChg(&quot;' + id + '&quot;,&quot;' + val + '&quot;)" style="font-family:inherit;font-size:12px;font-weight:700;padding:6px 12px;border-radius:8px;border:1.5px solid ' + color + ';cursor:pointer;background:' + (sel ? color : '#fff') + ';color:' + (sel ? '#fff' : color) + ';">' + label + '</button>';
     }
     var html = rows.map(function(x) {
       var it = x.it, st = x.st, cur = x.cur;
-      var iv = +it.intervalDays || 0, lf = +it.lifeMonths || 0;
-      var lines = [];
-      if (st.dueC) lines.push('ครบรอบเปลี่ยนถ่ายทุก ' + (iv === 1 ? '1 วัน (ทุกวัน)' : iv + ' วัน') + ' · เปลี่ยนล่าสุด ' + _mcThaiShort(st.lastC) + (iv > 1 && st.overC > 0 ? ' · <b style="color:#dc2626;">เลยกำหนด ' + st.overC + ' วัน</b>' : ''));
-      if (st.dueN) lines.push('ครบอายุใช้งาน ' + lf + ' เดือน · เปลี่ยนใหม่ล่าสุด ' + _mcThaiShort(st.lastN) + (st.overN > 0 ? ' · <b style="color:#dc2626;">เลยกำหนด ' + st.overN + ' วัน</b>' : ''));
-      if (!lines.length) lines.push('บันทึกแล้ววันนี้');
-      var bg = cur === 'C' || cur === 'N' ? '#f0fdf4' : (cur === 'D' ? '#fffbeb' : '#fff7ed');
-      var b = '';
-      if (iv > 0) b += btn(it.id, 'C', '✓ เปลี่ยนถ่ายแล้ว · လဲပြီး', '#16a34a', cur);
-      if (lf > 0) b += btn(it.id, 'N', '🆕 เปลี่ยนใหม่ทั้งบ่อ · ကန်အသစ်လဲ', '#0369a1', cur);
-      b += btn(it.id, 'D', '⏳ เลื่อน · ရွှေ့ဆိုင်း', '#d97706', cur);
+      var info = [];
+      if (st.last) info.push('ครั้งก่อน ' + _mcThaiShort(st.last) + ' ' + String(st.last).slice(0, 4));
+      else info.push('ยังไม่เคยบันทึก (เริ่มบังคับใช้ ' + _mcThaiShort(it.start) + ')');
+      info.push(st.over > 0 ? '<b style="color:#dc2626;">เลยกำหนด ' + st.over + ' วัน</b>' : 'ถึงกำหนดวันนี้');
+      var bg = (cur === 'C' || cur === 'N') ? '#f0fdf4' : (cur === 'D' ? '#fffbeb' : '#fff7ed');
       return '<div style="padding:8px 10px;border-top:1px solid var(--border);background:' + bg + ';">' +
-        '<div style="font-size:12px;font-weight:700;">' + mcEsc(it.name) + (it.pos ? ' <span style="font-weight:600;color:#475569;">· Pos ' + mcEsc(it.pos) + '</span>' : '') + '</div>' +
+        '<div style="font-size:12px;font-weight:700;">' + mcEsc(it.name) + (it.pos ? ' <span style="font-weight:600;color:#475569;">· Pos ' + mcEsc(it.pos) + '</span>' : '') +
+          ' <span style="font-size:10px;font-weight:700;padding:1px 7px;border-radius:9px;background:#e0f2fe;color:#0369a1;">' + mcEsc(mcChgFreqLabel(it)) + '</span></div>' +
+        (it.task ? '<div style="font-size:12px;">' + mcEsc(it.task) + '</div>' : '') +
         (it.nameMy ? '<div style="font-size:11px;color:#7c3aed;">' + mcEsc(it.nameMy) + '</div>' : '') +
-        '<div style="font-size:10px;color:var(--text-muted);margin:2px 0 5px;">' + lines.join('<br>') + '</div>' +
-        '<div style="display:flex;flex-wrap:wrap;gap:6px;">' + b + '</div>' +
-        ((cur === 'C' || cur === 'N') ? '<input type="text" value="' + mcEsc(by[it.id] || '') + '" oninput="mcSetChgBy(&quot;' + it.id + '&quot;,this.value)" placeholder="ผู้เปลี่ยน (ชื่อ) · လဲသူအမည်" style="margin-top:6px;width:100%;box-sizing:border-box;font-size:12px;padding:6px 8px;border:1px solid #86efac;border-radius:6px;font-family:inherit;">' : '') +
-        (cur === 'D' ? '<input type="text" value="' + mcEsc(why[it.id] || '') + '" oninput="mcSetChgWhy(&quot;' + it.id + '&quot;,this.value)" placeholder="เหตุผลที่เลื่อน · ရွှေ့ဆိုင်းရသည့်အကြောင်းရင်း" style="margin-top:6px;width:100%;box-sizing:border-box;font-size:12px;padding:6px 8px;border:1px solid #fbbf24;border-radius:6px;font-family:inherit;">' : '') +
+        '<div style="font-size:10px;color:var(--text-muted);margin:2px 0 5px;">' + info.join(' · ') + '</div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:6px;">' + btn(it.id, 'C', '✓ ทำแล้ว · ပြီးပြီ', '#16a34a', cur) + btn(it.id, 'D', '⏳ เลื่อน · ရွှေ့ဆိုင်း', '#d97706', cur) + '</div>' +
+        ((cur === 'C' || cur === 'N') ? '<input type="text" value="' + mcEsc(by[it.id] || '') + '" oninput="mcSetChgBy(&quot;' + it.id + '&quot;,this.value)" placeholder="ผู้ดำเนินการ · လုပ်ဆောင်သူ" style="margin-top:6px;width:100%;box-sizing:border-box;font-size:12px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;">' : '') +
+        (cur === 'D' ? '<input type="text" value="' + mcEsc(why[it.id] || '') + '" oninput="mcSetChgWhy(&quot;' + it.id + '&quot;,this.value)" placeholder="เหตุผลที่เลื่อน · ရွှေ့ဆိုင်းရသည့်အကြောင်းရင်း" style="margin-top:6px;width:100%;box-sizing:border-box;font-size:12px;padding:6px 8px;border:1px solid #fcd34d;border-radius:6px;font-family:inherit;">' : '') +
       '</div>';
     }).join('');
     return '<div style="border:1.5px solid #0ea5e9;border-radius:10px;margin-bottom:8px;overflow:hidden;">' +
       '<div style="background:#e0f2fe;padding:7px 10px;">' +
-        '<div style="font-size:12px;font-weight:700;color:var(--navy);">' + mcChgNo() + '. 🔄 เปลี่ยนถ่ายน้ำล้าง/น้ำยา (ถึงรอบวันนี้)</div>' +
-        '<div style="font-size:11px;font-weight:600;color:#7c3aed;">ရေဆေးကန်/ဓာတုပစ္စည်း လဲလှယ်ခြင်း (ယနေ့အချိန်ရောက်သည်)</div>' +
+        '<div style="font-size:12px;font-weight:700;color:var(--navy);">' + mcChgNo() + '. 🔄 เปลี่ยนถ่ายน้ำล้าง/น้ำยา/อุปกรณ์ (ถึงกำหนดวันนี้ ' + rows.length + ' รายการ)</div>' +
+        '<div style="font-size:11px;font-weight:600;color:#7c3aed;">ရေဆေးကန်/ဓာတုပစ္စည်း/ကိရိယာ လဲလှယ်ခြင်း (ယနေ့အချိန်ရောက်သည်)</div>' +
       '</div>' + html + '</div>';
   } catch(e) { console.warn('mcChgBlockHtml:', e.message); return ''; }
 }
@@ -10431,98 +10466,143 @@ function mcSetChg(id, val) {
   mcRenderChecklist();
 }
 function mcSetChgWhy(id, v) { var rec = _mcChgRec(); rec.chgWhy[id] = v; }
-// ── ตั้งค่ารายการ (เลือกจาก dropdown → แก้ทีละบ่อ / ➕ เพิ่มบ่อ / 💾 บันทึกแล้วฟอร์มว่าง) ──
 var mcChgEditId = '';
-function mcChgRule(it) {
-  var r = [];
-  if (+it.intervalDays) r.push(+it.intervalDays === 1 ? 'ทุกวัน' : 'ทุก ' + it.intervalDays + ' วัน');
-  if (+it.lifeMonths) r.push('อายุ ' + it.lifeMonths + ' เดือน');
-  return r.join(' · ') || '-';
+var mcChgDraft = [];
+var MC_FREQ_PRESETS = { daily:['daily',1,'d'], w1:['every',1,'w'], w2:['every',2,'w'], m1:['every',1,'m'], m3:['every',3,'m'], m6:['every',6,'m'], y1:['every',1,'y'] };
+function _mcChgPresetOf(it) {
+  if (it.ft === 'daily') return 'daily';
+  if (it.ft === 'days') return 'days';
+  var _n = +it.fn, _u = it.fu; if (_u === 'd' && _n === 7) { _n = 1; _u = 'w'; } else if (_u === 'd' && _n === 14) { _n = 2; _u = 'w'; }
+  var k = null; Object.keys(MC_FREQ_PRESETS).forEach(function(p){ var v = MC_FREQ_PRESETS[p]; if (v[0] === 'every' && v[1] === _n && v[2] === _u) k = p; });
+  return k || 'custom';
+}
+function _mcChgDraftFrom(list) {
+  return list.map(function(it) {
+    return { id: it.id, aliasId: it.aliasId || '', name: it.name || '', nameMy: it.nameMy || '', pos: it.pos || '', task: it.task || '',
+      preset: _mcChgPresetOf(it), days: (it.fd || []).slice(), cn: (it.ft === 'every' ? (+it.fn || 1) : 1), cu: (it.ft === 'every' ? it.fu : 'd'),
+      start: it.start || '', baseDone: it.baseDone || '', active: it.active !== false };
+  });
+}
+function _mcChgItemFromDraft(r) {
+  var it = { id: r.id, aliasId: r.aliasId || '', name: (r.name || '').trim(), nameMy: (r.nameMy || '').trim(), pos: (r.pos || '').trim(), task: (r.task || '').trim(),
+    start: r.start || '', baseDone: r.baseDone || '', active: r.active !== false };
+  if (r.preset === 'days') { it.ft = 'days'; it.fn = 1; it.fu = 'd'; it.fd = (r.days || []).slice().sort(function(a,b){ return a-b; }); }
+  else if (r.preset === 'custom') { it.ft = 'every'; it.fn = Math.max(1, parseInt(r.cn, 10) || 1); it.fu = r.cu || 'd'; }
+  else { var p = MC_FREQ_PRESETS[r.preset] || MC_FREQ_PRESETS.daily; it.ft = p[0]; it.fn = p[1]; it.fu = p[2]; }
+  return it;
+}
+function _mcChgNextText(r) {
+  if (r.active === false) return '<span style="color:#94a3b8;">ปิดใช้งาน</span>';
+  var it = _mcChgItemFromDraft(r), today = isoDate(new Date());
+  if (!it.start) return '<span style="color:#dc2626;">ระบุวันเริ่ม</span>';
+  if (it.ft === 'days' && !it.fd.length) return '<span style="color:#dc2626;">เลือกวัน</span>';
+  var st = mcChgState(it, today);
+  if (st.due) return '<span style="color:#dc2626;font-weight:700;">⚠ ถึงกำหนดวันนี้</span>';
+  if (!st.next) return '–';
+  return '<b>' + _mcFmtDMY(st.next) + '</b> <span style="color:#64748b;">(' + MC_WD[_mcWd(st.next)] + ')</span>';
 }
 function mcChgOpenEdit() {
   if (!mcIsAdmin()) { showToast('mcheck','🔒 เฉพาะ Admin · Admin သာ ပြင်ဆင်နိုင်သည်','err'); return; }
   if (!mcChgLoaded) mcChgLoad();
   var ex = document.getElementById('mcChgModal'); if (ex) ex.remove();
-  var inp = 'font-size:12px;padding:7px 9px;border:1px solid var(--border);border-radius:6px;font-family:inherit;width:100%;box-sizing:border-box;';
-  var lab = 'font-size:10px;color:var(--text-muted);display:block;margin-bottom:2px;';
   var modal = document.createElement('div');
   modal.id = 'mcChgModal';
-  modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:10000;display:flex;align-items:center;justify-content:center;padding:10px;';
   modal.innerHTML =
-    '<div style="background:#fff;border-radius:14px;padding:18px;width:100%;max-width:520px;max-height:88vh;overflow-y:auto;box-shadow:0 8px 32px rgba(0,0,0,.25);">' +
-      '<div style="font-size:14px;font-weight:700;color:var(--navy);margin-bottom:2px;">🔄 ตั้งค่ารอบเปลี่ยนน้ำล้าง/น้ำยา</div>' +
-      '<div style="font-size:10px;color:var(--text-muted);margin-bottom:10px;">ถึงรอบเมื่อไหร่ ข้อนี้จะขึ้นในใบตรวจให้ติ๊กเอง · ရေဆေး/ဓာတုပစ္စည်း လဲရန်သတ်မှတ်ချက်</div>' +
-      '<div style="display:flex;gap:6px;margin-bottom:10px;">' +
-        '<select id="mcChgSel" onchange="mcChgPick(this.value)" style="flex:1;min-width:0;font-size:12px;padding:8px;border:1.5px solid #0ea5e9;border-radius:8px;font-family:inherit;"></select>' +
-        '<button type="button" onclick="mcChgNew()" style="flex:none;font-size:12px;font-weight:700;padding:8px 12px;border:1.5px solid #16a34a;color:#16a34a;background:#fff;border-radius:8px;cursor:pointer;font-family:inherit;">➕ เพิ่มบ่อ</button>' +
+    '<div style="background:#fff;border-radius:14px;width:100%;max-width:1180px;height:94vh;display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,.25);">' +
+      '<div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
+        '<div style="font-size:15px;font-weight:700;color:var(--navy);">🔄 ตั้งค่ารอบเปลี่ยนน้ำล้าง/น้ำยา/อุปกรณ์</div>' +
+        '<div style="font-size:11px;color:var(--text-muted);flex:1;min-width:220px;">แก้/เพิ่ม/ลบในตารางเดียว · ถึงกำหนดแล้วขึ้นในใบตรวจเอง · ระบบนับรอบต่อให้อัตโนมัติหลังวันเริ่มบังคับใช้</div>' +
+        '<button type="button" class="btn btn-primary" style="margin:0;width:auto;padding:8px 16px;" onclick="mccSave()">💾 บันทึก</button>' +
+        '<button type="button" class="btn btn-outline" style="margin:0;width:auto;padding:8px 14px;" onclick="mccClose()">ปิด</button>' +
       '</div>' +
-      '<div id="mcChgMode" style="font-size:11px;font-weight:700;margin-bottom:8px;"></div>' +
-      '<div class="grid2" style="margin-bottom:6px;">' +
-        '<div><span style="' + lab + '">ชื่อบ่อ</span><input type="text" id="mcF_name" placeholder="เช่น น้ำล้าง 1" style="' + inp + '"></div>' +
-        '<div><span style="' + lab + '">Pos. no</span><input type="text" id="mcF_pos" placeholder="เช่น 5 หรือ 15-22" style="' + inp + '"></div>' +
-      '</div>' +
-      '<div style="margin-bottom:6px;"><span style="' + lab + '">ชื่อบ่อ (မြန်မာ) — ไม่บังคับ</span><input type="text" id="mcF_nameMy" style="' + inp + 'border-color:#ddd6fe;color:#7c3aed;"></div>' +
-      '<div class="grid2" style="margin-bottom:6px;">' +
-        '<div><span style="' + lab + '">รอบเปลี่ยนถ่าย (วัน) · 1=ทุกวัน · 3=ทุก 3 วัน · 0=ไม่กำหนด</span><input type="number" min="0" step="1" id="mcF_iv" list="mcChgIvList" style="' + inp + '"></div>' +
-        '<div><span style="' + lab + '">อายุใช้งาน (เดือน) · 3 / 6 · 0=ไม่กำหนด</span><input type="number" min="0" step="1" id="mcF_lf" list="mcChgLfList" style="' + inp + '"></div>' +
-      '</div>' +
-      '<div class="grid2" style="margin-bottom:6px;">' +
-        '<div><span style="' + lab + '">เปลี่ยนถ่ายล่าสุดเมื่อ (ว่าง = วันนี้)</span><input type="date" id="mcF_lastC" style="' + inp + '"></div>' +
-        '<div><span style="' + lab + '">เปลี่ยนใหม่ทั้งบ่อล่าสุดเมื่อ (ว่าง = วันนี้)</span><input type="date" id="mcF_lastN" style="' + inp + '"></div>' +
-      '</div>' +
-      '<label style="font-size:12px;"><input type="checkbox" id="mcF_active" checked> ใช้งาน (ปิดไว้ = ไม่ขึ้นในใบตรวจ)</label>' +
-      '<datalist id="mcChgIvList"><option value="0"><option value="1"><option value="2"><option value="3"><option value="7"><option value="14"><option value="30"></datalist>' +
-      '<datalist id="mcChgLfList"><option value="0"><option value="1"><option value="3"><option value="6"><option value="12"></datalist>' +
-      '<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;">' +
-        '<button class="btn btn-primary" style="margin:0;flex:1;" onclick="mcChgSaveOne()">💾 บันทึก</button>' +
-        '<button id="mcChgDelBtn" type="button" onclick="mcChgDelete()" style="display:none;font-size:12px;color:var(--red);background:none;border:1px solid var(--red);border-radius:8px;padding:8px 14px;cursor:pointer;font-family:inherit;">🗑️ ลบบ่อนี้</button>' +
-        '<button class="btn btn-outline" style="margin:0;width:auto;padding:10px 16px;" onclick="document.getElementById(&quot;mcChgModal&quot;).remove()">ปิด</button>' +
-      '</div>' +
-      '<div id="mcChgLogBox" style="margin-top:12px;"></div>' +
-      '<div style="margin-top:12px;padding-top:8px;border-top:1px dashed var(--border);font-size:10px;color:var(--text-muted);display:flex;gap:6px;align-items:center;flex-wrap:wrap;">' +
-        'คัดลอกรายการจากเครื่อง ' +
-        '<select id="mcChgCopySel" style="font-size:11px;padding:4px;border:1px solid var(--border);border-radius:6px;"><option value="b1">B1</option><option value="b2">B2</option><option value="r1">R1</option></select>' +
-        '<button type="button" onclick="mcChgCopyFrom()" style="font-size:10px;padding:4px 9px;border:1px solid var(--blue);color:var(--blue);background:#fff;border-radius:6px;cursor:pointer;font-family:inherit;">📋 คัดลอก (แล้วแก้ Pos ทีละบ่อ)</button>' +
+      '<div id="mccBody" style="flex:1;overflow:auto;padding:0 12px 12px;"></div>' +
+      '<div style="padding:8px 16px;border-top:1px solid var(--border);display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;">' +
+        '<div id="mcChgLogBox" style="flex:1;min-width:260px;"></div>' +
+        '<div style="font-size:10px;color:var(--text-muted);display:flex;gap:6px;align-items:center;flex-wrap:wrap;">คัดลอกรายการจากเครื่อง ' +
+          '<select id="mcChgCopySel" style="font-size:11px;padding:4px;border:1px solid var(--border);border-radius:6px;"><option value="b1">B1</option><option value="b2">B2</option><option value="r1">R1</option></select>' +
+          '<button type="button" onclick="mcChgCopyFrom()" style="font-size:10px;padding:4px 9px;border:1px solid var(--blue);color:var(--blue);background:#fff;border-radius:6px;cursor:pointer;font-family:inherit;">📋 คัดลอก (แทนที่ทั้งหมด)</button></div>' +
       '</div>' +
     '</div>';
   document.body.appendChild(modal);
-  modal.onclick = function(e){ if (e.target === modal) modal.remove(); };
-  mcChgEditId = '';
-  mcChgRefreshSel();
-  mcChgFill(null);
+  modal.onclick = function(e){ if (e.target === modal) mccClose(); };
+  mcChgDraftReload();
 }
-function mcChgRefreshSel() {
-  var sel = document.getElementById('mcChgSel'); if (!sel) return;
-  var h = '<option value="">— เลือกบ่อที่ตั้งไว้ (' + mcChg.length + ' บ่อ) เพื่อแก้ไข —</option>';
-  mcChg.forEach(function(it) {
-    h += '<option value="' + mcEsc(it.id) + '"' + (it.id === mcChgEditId ? ' selected' : '') + '>' +
-      (it.pos ? 'Pos ' + mcEsc(it.pos) + ' · ' : '') + mcEsc(it.name) + ' · ' + mcEsc(mcChgRule(it)) + (it.active === false ? ' (ปิด)' : '') + '</option>';
+function mccClose() { var m = document.getElementById('mcChgModal'); if (m) m.remove(); }
+function mcChgDraftReload() { mcChgDraft = _mcChgDraftFrom(mcChg); mccRender(); try { mcChgRenderLog(); } catch(e){} }
+function mccRender() {
+  var el = document.getElementById('mccBody'); if (!el) return;
+  var IN = 'width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:12px;';
+  var TH = 'padding:8px 5px;background:var(--navy);color:#fff;font-size:11px;position:sticky;top:0;z-index:2;border:1px solid #fff;';
+  var TD = 'border:1px solid #cbd5e1;padding:5px;vertical-align:middle;';
+  var h = '<table style="width:100%;border-collapse:collapse;table-layout:fixed;min-width:1020px;"><colgroup><col style="width:34px"><col style="width:180px"><col style="width:80px"><col style="width:200px"><col style="width:240px"><col style="width:128px"><col style="width:130px"><col style="width:52px"><col style="width:46px"></colgroup>' +
+    '<thead><tr><th style="' + TH + '">#</th><th style="' + TH + '">ชื่อบ่อ / อุปกรณ์</th><th style="' + TH + '">Pos<br><span style="font-weight:400;">(ไม่บังคับ)</span></th><th style="' + TH + '">ทำอะไร (ชื่อเคมี/รายการ)</th><th style="' + TH + '">ความถี่</th><th style="' + TH + '">เริ่มบังคับใช้</th><th style="' + TH + '">ครั้งถัดไป (คำนวณ)</th><th style="' + TH + '">ใช้งาน</th><th style="' + TH + '">ลบ</th></tr></thead><tbody>';
+  if (!mcChgDraft.length) h += '<tr><td colspan="9" style="' + TD + 'text-align:center;color:var(--text-muted);padding:22px;">ยังไม่มีรายการ — กด "➕ เพิ่มรายการ" ด้านล่าง</td></tr>';
+  mcChgDraft.forEach(function(r, i) {
+    var opt = function(v, t) { return '<option value="' + v + '"' + (r.preset === v ? ' selected' : '') + '>' + t + '</option>'; };
+    var sub = '';
+    if (r.preset === 'days') {
+      sub = '<div style="margin-top:4px;display:flex;gap:2px;flex-wrap:wrap;">' + [1,2,3,4,5,6,0].map(function(d) {
+        var on = (r.days || []).indexOf(d) !== -1;
+        return '<button type="button" onclick="mccTogDay(' + i + ',' + d + ')" style="width:27px;height:26px;border-radius:6px;border:1px solid ' + (on ? '#0369a1' : '#94a3b8') + ';background:' + (on ? '#0369a1' : '#fff') + ';color:' + (on ? '#fff' : '#334155') + ';font-size:11px;cursor:pointer;font-family:inherit;padding:0;">' + MC_WD[d] + '</button>';
+      }).join('') + '</div>';
+    } else if (r.preset === 'custom') {
+      sub = '<div style="margin-top:4px;display:flex;gap:4px;align-items:center;font-size:11px;">ทุก <input type="number" min="1" value="' + (r.cn || 1) + '" oninput="mccUpd(' + i + ',\'cn\',this.value)" style="' + IN + 'width:56px;"> ' +
+        '<select onchange="mccUpd(' + i + ',\'cu\',this.value)" style="' + IN + 'width:auto;"><option value="d"' + (r.cu === 'd' ? ' selected' : '') + '>วัน</option><option value="w"' + (r.cu === 'w' ? ' selected' : '') + '>สัปดาห์</option><option value="m"' + (r.cu === 'm' ? ' selected' : '') + '>เดือน</option><option value="y"' + (r.cu === 'y' ? ' selected' : '') + '>ปี</option></select></div>';
+    }
+    h += '<tr id="mcc-r-' + i + '"><td style="' + TD + 'text-align:center;font-weight:700;">' + (i + 1) + '</td>' +
+      '<td style="' + TD + '"><input id="mcc-n-' + i + '" type="text" value="' + mcEsc(r.name) + '" oninput="mccUpd(' + i + ',\'name\',this.value)" placeholder="เช่น น้ำล้าง 1" style="' + IN + 'font-weight:600;"><input type="text" value="' + mcEsc(r.nameMy) + '" oninput="mccUpd(' + i + ',\'nameMy\',this.value)" placeholder="မြန်မာ" style="' + IN + 'margin-top:3px;font-size:11px;color:#6d28d9;background:#faf5ff;border-color:#ddd6fe;"></td>' +
+      '<td style="' + TD + '"><input type="text" value="' + mcEsc(r.pos) + '" oninput="mccUpd(' + i + ',\'pos\',this.value)" placeholder="5 / 15-22" style="' + IN + '"></td>' +
+      '<td style="' + TD + '"><input type="text" value="' + mcEsc(r.task) + '" oninput="mccUpd(' + i + ',\'task\',this.value)" placeholder="เช่น เปลี่ยนถ่ายน้ำล้าง" style="' + IN + '"></td>' +
+      '<td style="' + TD + '"><select onchange="mccUpd(' + i + ',\'preset\',this.value)" style="' + IN + '">' + opt('daily','ทุกวัน') + opt('days','เลือกวันในสัปดาห์') + opt('w1','ทุก 1 สัปดาห์') + opt('w2','ทุก 2 สัปดาห์') + opt('m1','ทุก 1 เดือน') + opt('m3','ทุก 3 เดือน') + opt('m6','ทุก 6 เดือน') + opt('y1','ทุก 1 ปี') + opt('custom','กำหนดเอง…') + '</select>' + sub + '</td>' +
+      '<td style="' + TD + '"><input id="mcc-s-' + i + '" type="date" value="' + mcEsc(r.start) + '" onchange="mccUpd(' + i + ',\'start\',this.value)" style="' + IN + '"></td>' +
+      '<td id="mcc-x-' + i + '" style="' + TD + 'font-size:11px;">' + _mcChgNextText(r) + '</td>' +
+      '<td style="' + TD + 'text-align:center;"><input type="checkbox" ' + (r.active !== false ? 'checked ' : '') + 'onchange="mccUpd(' + i + ',\'active\',this.checked)" style="width:18px;height:18px;"></td>' +
+      '<td style="' + TD + 'text-align:center;"><button type="button" onclick="mccDel(' + i + ')" title="ลบรายการนี้" style="padding:4px 8px;border:1px solid var(--red);color:var(--red);border-radius:6px;background:#fff;cursor:pointer;">🗑</button></td></tr>';
   });
-  sel.innerHTML = h;
-  sel.value = mcChgEditId || '';
-  mcChgRenderLog();
+  h += '</tbody></table><div style="margin-top:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;"><button type="button" onclick="mccAdd()" class="btn btn-outline" style="width:auto;margin:0;padding:8px 16px;">➕ เพิ่มรายการ</button>' +
+    '<span style="font-size:11px;color:var(--text-muted);">ลบรายการ = ไม่ขึ้นในใบตรวจอีก (ประวัติที่เคยติ๊กไว้ยังอยู่) · อยากพักชั่วคราวให้เอาติ๊ก "ใช้งาน" ออก</span></div>';
+  el.innerHTML = h;
 }
-function mcChgFill(it) {
-  function s(id, v) { var e = document.getElementById(id); if (e) e.value = (v == null ? '' : v); }
-  s('mcF_name', it ? it.name : ''); s('mcF_pos', it ? it.pos : ''); s('mcF_nameMy', it ? it.nameMy : '');
-  s('mcF_iv', it ? it.intervalDays : ''); s('mcF_lf', it ? it.lifeMonths : '');
-  s('mcF_lastC', it ? it.lastC : ''); s('mcF_lastN', it ? it.lastN : '');
-  var a = document.getElementById('mcF_active'); if (a) a.checked = it ? it.active !== false : true;
-  var m = document.getElementById('mcChgMode');
-  if (m) { m.textContent = it ? '✏️ กำลังแก้ไข: ' + it.name : '➕ กรอกบ่อใหม่'; m.style.color = it ? '#0369a1' : '#16a34a'; }
-  var d = document.getElementById('mcChgDelBtn'); if (d) d.style.display = it ? '' : 'none';
+function mccUpd(i, f, v) {
+  var r = mcChgDraft[i]; if (!r) return;
+  r[f] = v;
+  if (f === 'preset') { if (v === 'days' && !(r.days || []).length) r.days = [1,3,5]; mccRender(); return; }
+  if (f === 'name' && v) { var e = document.getElementById('mcc-n-' + i); if (e) e.style.borderColor = ''; }
+  var x = document.getElementById('mcc-x-' + i); if (x) x.innerHTML = _mcChgNextText(r);
 }
-function mcChgPick(id) {
-  mcChgEditId = id || '';
-  var it = mcChg.find(function(x){ return x.id === mcChgEditId; });
-  if (!it) mcChgEditId = '';
-  mcChgFill(it || null);
+function mccTogDay(i, d) { var r = mcChgDraft[i]; r.days = r.days || []; var k = r.days.indexOf(d); if (k === -1) r.days.push(d); else r.days.splice(k, 1); mccRender(); }
+function mccAdd() {
+  mcChgDraft.push({ id: 'chg-' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), aliasId: '', name: '', nameMy: '', pos: '', task: '', preset: 'daily', days: [], cn: 1, cu: 'd', start: isoDate(new Date()), baseDone: '', active: true });
+  mccRender();
+  var n = document.getElementById('mcc-n-' + (mcChgDraft.length - 1)); if (n) { n.scrollIntoView({ block: 'center' }); n.focus(); }
 }
-function mcChgNew() {
-  mcChgEditId = '';
-  mcChgRefreshSel();
-  mcChgFill(null);
-  var n = document.getElementById('mcF_name'); if (n) n.focus();
+function mccDel(i) { var r = mcChgDraft[i]; if (!confirm('ลบรายการ "' + (r.name || '(ไม่มีชื่อ)') + '" ?\n(ประวัติการติ๊กที่เคยบันทึกไว้ยังอยู่ แต่รายการนี้จะไม่ขึ้นในใบตรวจอีก)')) return; mcChgDraft.splice(i, 1); mccRender(); }
+function mccSave() {
+  var bad = 0, first = null;
+  mcChgDraft.forEach(function(r, i) {
+    var empty = !(r.name || '').trim() && !(r.task || '').trim() && !(r.pos || '').trim();
+    if (empty) return;
+    var e = null;
+    if (!(r.name || '').trim()) e = document.getElementById('mcc-n-' + i);
+    else if (!r.start) e = document.getElementById('mcc-s-' + i);
+    else if (r.preset === 'days' && !(r.days || []).length) e = document.getElementById('mcc-r-' + i);
+    if (e) { bad++; e.style.borderColor = '#dc2626'; if (e.tagName === 'TR') e.style.outline = '2px solid #dc2626'; first = first || e; }
+  });
+  if (bad) { showToast('mcheck', '⚠️ มี ' + bad + ' รายการที่ข้อมูลไม่ครบ (ชื่อ / วันเริ่ม / วันในสัปดาห์) — ดูช่องสีแดง', 'err'); if (first) first.scrollIntoView({ block: 'center' }); return; }
+  var old = {}; mcChg.forEach(function(it){ old[it.id] = it; });
+  var out = mcChgDraft.filter(function(r){ return (r.name || '').trim(); }).map(_mcChgItemFromDraft);
+  var seen = {};
+  out.forEach(function(it) {
+    seen[it.id] = 1;
+    var o = old[it.id];
+    if (!o) mcChgLogAdd('เพิ่ม', it.name, (it.pos ? 'Pos ' + it.pos + ' · ' : '') + mcChgRule(it) + ' · เริ่ม ' + it.start);
+    else { var d = mcChgDiff(o, it); if (d !== 'ไม่มีการเปลี่ยนแปลงค่า') mcChgLogAdd('แก้ไข', it.name, d); }
+  });
+  mcChg.forEach(function(it){ if (!seen[it.id]) mcChgLogAdd('ลบ', it.name, (it.pos ? 'Pos ' + it.pos + ' · ' : '') + mcChgRule(it)); });
+  mcChg = out;
+  mcChgCommit('✅ บันทึกรอบเปลี่ยนถ่ายแล้ว (' + out.length + ' รายการ)', null, '', '');
+  mcChgDraftReload();
 }
 function mcChgCommit(msg, act, nm, detail) {
   mcChgLogAdd(act, nm, detail);
@@ -10533,39 +10613,6 @@ function mcChgCommit(msg, act, nm, detail) {
   try { mcGateApply(); } catch(e){}
   showToast('mcheck', msg, 'ok');
 }
-function mcChgSaveOne() {
-  function g(id) { var e = document.getElementById(id); return e ? e.value : ''; }
-  var name = g('mcF_name').trim();
-  if (!name) { showToast('mcheck','กรุณาใส่ชื่อบ่อ','err'); return; }
-  var iv = parseInt(g('mcF_iv'), 10), lf = parseInt(g('mcF_lf'), 10);
-  iv = iv > 0 ? iv : 0; lf = lf > 0 ? lf : 0;
-  if (!iv && !lf) { showToast('mcheck','ใส่รอบเปลี่ยนถ่าย (วัน) หรืออายุใช้งาน (เดือน) อย่างน้อย 1 อย่าง','err'); return; }
-  var today = isoDate(new Date());
-  var lastC = g('mcF_lastC') || today;
-  var rec = {
-    id: mcChgEditId || ('chg-' + Date.now().toString(36) + Math.floor(Math.random()*1296).toString(36)),
-    name: name, nameMy: g('mcF_nameMy').trim(), pos: g('mcF_pos').trim(),
-    intervalDays: iv, lifeMonths: lf, lastC: lastC, lastN: g('mcF_lastN') || lastC,
-    active: !!(document.getElementById('mcF_active') || {}).checked
-  };
-  var idx = mcChg.findIndex(function(x){ return x.id === rec.id; });
-  var _old = idx >= 0 ? mcChg[idx] : null;
-  if (idx >= 0) mcChg[idx] = rec; else mcChg.push(rec);
-  mcChgEditId = '';
-  mcChgCommit('✅ บันทึกบ่อ ' + name + ' แล้ว (รวม ' + mcChg.length + ' บ่อ)', _old ? 'แก้ไข' : 'เพิ่ม', name, _old ? mcChgDiff(_old, rec) : ((rec.pos ? 'Pos ' + rec.pos + ' · ' : '') + mcChgRule(rec)));
-  mcChgRefreshSel();
-  mcChgFill(null);
-}
-function mcChgDelete() {
-  var it = mcChg.find(function(x){ return x.id === mcChgEditId; });
-  if (!it) return;
-  if (!confirm('ลบบ่อ "' + it.name + '" ?\n(ประวัติการติ๊กที่เคยบันทึกไว้ยังอยู่ แต่บ่อนี้จะไม่ขึ้นในใบตรวจอีก)')) return;
-  mcChg = mcChg.filter(function(x){ return x.id !== it.id; });
-  mcChgEditId = '';
-  mcChgCommit('🗑️ ลบบ่อ ' + it.name + ' แล้ว', 'ลบ', it.name, (it.pos ? 'Pos ' + it.pos + ' · ' : '') + mcChgRule(it));
-  mcChgRefreshSel();
-  mcChgFill(null);
-}
 async function mcChgCopyFrom() {
   var sel = document.getElementById('mcChgCopySel');
   var ln = sel ? sel.value : '';
@@ -10574,12 +10621,12 @@ async function mcChgCopyFrom() {
     var res = await fetch(FB_DB_URL.replace(/\/+$/, '') + '/plating-' + ln + '-mcheck.json');
     var d = res.ok ? await res.json() : null;
     if (!d || !Array.isArray(d.chg) || !d.chg.length) { showToast('mcheck','เครื่อง ' + ln.toUpperCase() + ' ยังไม่มีรายการเปลี่ยนถ่าย','err'); return; }
-    if (mcChg.length && !confirm('แทนที่รายการ ' + mcChg.length + ' บ่อ ของเครื่องนี้ ด้วย ' + d.chg.length + ' บ่อ จาก ' + ln.toUpperCase() + ' ?')) return;
+    if (mcChgDraft.length && !confirm('แทนที่รายการ ' + mcChgDraft.length + ' รายการในตารางนี้ ด้วย ' + d.chg.length + ' รายการ จาก ' + ln.toUpperCase() + ' ?\n(ยังไม่บันทึกจนกว่าจะกด 💾 บันทึก)')) return;
     var today = isoDate(new Date());
-    mcChg = d.chg.map(function(it, k){ return Object.assign({}, it, { id: 'chg-' + Date.now().toString(36) + k, lastC: today, lastN: today }); });
-    mcChgEditId = '';
-    mcChgCommit('📋 คัดลอก ' + mcChg.length + ' บ่อ จาก ' + ln.toUpperCase() + ' แล้ว — เลือกจาก dropdown เพื่อตรวจ Pos ทีละบ่อ', 'คัดลอก', 'จาก ' + ln.toUpperCase(), mcChg.length + ' บ่อ');
-    mcChgRefreshSel(); mcChgFill(null);
+    var src = mcChgMigrateList(d.chg).list.map(function(it, k){ return Object.assign({}, it, { id: 'chg-' + Date.now().toString(36) + k, aliasId: '', start: today, baseDone: today }); });
+    mcChgDraft = _mcChgDraftFrom(src);
+    mccRender();
+    showToast('mcheck', '📋 คัดลอก ' + src.length + ' รายการจาก ' + ln.toUpperCase() + ' — ตรวจ/แก้แล้วกด 💾 บันทึก', 'ok');
   } catch(e) { showToast('mcheck','คัดลอกไม่สำเร็จ: ' + e.message,'err'); }
 }
 // ── ส่วนพิมพ์/CSV/ประวัติ ──
@@ -10589,17 +10636,23 @@ function mcChgPrintHtml(rec) {
     var rows = mcChgRows(rec.date, rec);
     if (!rows.length) return '';
     var why = rec.chgWhy || {};
-    var map = { C:'✓ เปลี่ยนถ่ายแล้ว', N:'🆕 เปลี่ยนใหม่ทั้งบ่อ', D:'⏳ เลื่อน' };
+    var cell = 'border:1px solid #94a3b8;padding:5px;';
     var tr = rows.map(function(x, i) {
-      var it = x.it, cell = 'border:1px solid #94a3b8;padding:5px;';
-      var res = x.cur ? (map[x.cur] + (x.cur === 'D' && why[it.id] ? ' : ' + mcEsc(why[it.id]) : '') + (((x.cur === 'C' || x.cur === 'N') && rec.chgBy && rec.chgBy[it.id]) ? ' · ผู้เปลี่ยน: ' + mcEsc(rec.chgBy[it.id]) : '')) : '<span style="color:#dc2626;">ยังไม่ได้เปลี่ยน</span>';
-      var rule = [];
-      if (+it.intervalDays) rule.push('ทุก ' + it.intervalDays + ' วัน');
-      if (+it.lifeMonths) rule.push('อายุ ' + it.lifeMonths + ' เดือน');
-      return '<tr><td style="' + cell + 'text-align:center;">' + (i+1) + '</td><td style="' + cell + '">' + mcEsc(it.name) + (it.nameMy ? '<div style="color:#7c3aed;font-size:10px;">' + mcEsc(it.nameMy) + '</div>' : '') + '</td><td style="' + cell + '">' + mcEsc(it.pos||'-') + '</td><td style="' + cell + '">' + (rule.join(' / ') || '-') + '</td><td style="' + cell + '">' + res + '</td></tr>';
+      var it = x.it, v = x.cur;
+      var res = !v ? '<span style="color:#94a3b8;">ยังไม่บันทึก</span>' : ((v === 'D') ? '⏳ เลื่อน' + (why[it.id] ? ' : ' + mcEsc(why[it.id]) : '') : '✓ ทำแล้ว');
+      var by = ((v === 'C' || v === 'N') && rec.chgBy && rec.chgBy[it.id]) ? mcEsc(rec.chgBy[it.id]) : '-';
+      var due = (x.st.next && x.st.next <= rec.date && it.ft !== 'days') ? x.st.next : rec.date;
+      return '<tr><td style="' + cell + 'text-align:center;">' + (i+1) + '</td>' +
+        '<td style="' + cell + '">' + mcEsc(it.name) + (it.nameMy ? '<div style="color:#7c3aed;font-size:10px;">' + mcEsc(it.nameMy) + '</div>' : '') + '</td>' +
+        '<td style="' + cell + 'text-align:center;">' + (it.pos ? mcEsc(it.pos) : '-') + '</td>' +
+        '<td style="' + cell + '">' + (it.task ? mcEsc(it.task) : '-') + '</td>' +
+        '<td style="' + cell + '">' + mcEsc(mcChgFreqLabel(it)) + '</td>' +
+        '<td style="' + cell + 'text-align:center;">' + _mcFmtDMY(due) + '</td>' +
+        '<td style="' + cell + '">' + res + '</td>' +
+        '<td style="' + cell + '">' + by + '</td></tr>';
     }).join('');
-    return '<div style="font-weight:700;margin-top:16px;margin-bottom:4px;">' + mcChgNo() + '. เปลี่ยนถ่ายน้ำล้าง/น้ำยา (ถึงรอบวันนี้)</div>' +
-      '<table><thead><tr><th>ลำดับ</th><th>ชื่อบ่อ</th><th>Pos</th><th>รอบ</th><th>ผล</th></tr></thead><tbody>' + tr + '</tbody></table>';
+    return '<div style="font-weight:700;margin-top:16px;margin-bottom:4px;">' + mcChgNo() + '. เปลี่ยนถ่ายน้ำล้าง/น้ำยา/อุปกรณ์ (ถึงกำหนดวันที่ ' + mcEsc(rec.date) + ')</div>' +
+      '<table><thead><tr><th>ลำดับ</th><th>บ่อ / อุปกรณ์</th><th>Pos</th><th>รายการ</th><th>ความถี่</th><th>กำหนด</th><th>ผล</th><th>ผู้ดำเนินการ</th></tr></thead><tbody>' + tr + '</tbody></table>';
   } catch(e) { return ''; }
 }
 function mcChgCount(r) {
@@ -10653,7 +10706,7 @@ function mcChgHistRender() {
   evs = evs.filter(function(e){ return !cur || e.id === cur; });
   evs.sort(function(a, b){ return String(b.date).localeCompare(String(a.date)); });
   if (!evs.length) { body.innerHTML = '<div style="padding:14px;text-align:center;font-size:11px;color:var(--text-muted);">ยังไม่มีประวัติเปลี่ยนถ่าย</div>'; return; }
-  var map = { C:['✓ เปลี่ยนถ่าย','#16a34a'], N:['🆕 เปลี่ยนใหม่ทั้งบ่อ','#0369a1'], D:['⏳ เลื่อน','#d97706'] };
+  var map = { C:['✓ ทำแล้ว','#16a34a'], N:['🆕 เปลี่ยนใหม่ทั้งบ่อ','#0369a1'], D:['⏳ เลื่อน','#d97706'] };
   var shown = evs.slice(0, mcChgHistLimit);
   body.innerHTML = shown.map(function(e) {
     var it = byId[e.id], m = map[e.v] || ['', '#475569'];
@@ -10675,11 +10728,10 @@ function mcChgDiff(o, n) {
   var d = [];
   if (o.name !== n.name) d.push('ชื่อ ' + o.name + '→' + n.name);
   if ((o.pos || '') !== (n.pos || '')) d.push('Pos ' + (o.pos || '-') + '→' + (n.pos || '-'));
-  if ((+o.intervalDays || 0) !== (+n.intervalDays || 0)) d.push('รอบ ' + (+o.intervalDays || 0) + '→' + (+n.intervalDays || 0) + ' วัน');
-  if ((+o.lifeMonths || 0) !== (+n.lifeMonths || 0)) d.push('อายุ ' + (+o.lifeMonths || 0) + '→' + (+n.lifeMonths || 0) + ' เดือน');
+  if ((o.task || '') !== (n.task || '')) d.push('ทำอะไร ' + (o.task || '-') + '→' + (n.task || '-'));
+  if (mcChgFreqLabel(o) !== mcChgFreqLabel(n)) d.push('ความถี่ ' + mcChgFreqLabel(o) + '→' + mcChgFreqLabel(n));
+  if ((o.start || '') !== (n.start || '')) d.push('เริ่มบังคับใช้ ' + (o.start || '-') + '→' + (n.start || '-'));
   if ((o.active !== false) !== (n.active !== false)) d.push(n.active !== false ? 'เปิดใช้งาน' : 'ปิดใช้งาน');
-  if (o.lastC !== n.lastC) d.push('เปลี่ยนถ่ายล่าสุด ' + (o.lastC || '-') + '→' + (n.lastC || '-'));
-  if (o.lastN !== n.lastN) d.push('ใหม่ทั้งบ่อล่าสุด ' + (o.lastN || '-') + '→' + (n.lastN || '-'));
   return d.join('; ') || 'ไม่มีการเปลี่ยนแปลงค่า';
 }
 function mcChgRenderLog() {
@@ -10942,8 +10994,8 @@ function mceRender() {
   });
   // แถวล็อก: เปลี่ยนถ่ายน้ำ/น้ำยา (ขึ้นท้ายใบตรวจเองเมื่อถึงกำหนด)
   h += '<tr><td style="' + TD + 'text-align:center;font-weight:700;background:#e0f2fe;">' + (mceDraft.length + 1) + '</td>' +
-    '<td colspan="6" style="' + TD + 'background:#e0f2fe;"><span style="font-weight:700;color:var(--navy);">🔄 เปลี่ยนถ่ายน้ำล้าง/น้ำยา</span> <span style="font-size:11px;color:#475569;">— ขึ้นเป็นหัวข้อสุดท้ายของใบตรวจให้อัตโนมัติเมื่อถึงกำหนด (ล็อก ลบ/ย้ายไม่ได้)</span> ' +
-    '<button type="button" onclick="mcChgOpenEdit()" style="margin-left:8px;padding:3px 10px;border:1px solid #0ea5e9;color:#0369a1;border-radius:6px;background:#fff;cursor:pointer;font-family:inherit;font-size:11px;">⚙️ ตั้งค่ารอบเปลี่ยนถ่าย</button></td></tr>';
+    '<td colspan="6" style="' + TD + 'background:#e0f2fe;"><span style="font-weight:700;color:var(--navy);">🔄 เปลี่ยนถ่ายน้ำล้าง/น้ำยา/อุปกรณ์</span> <span style="font-size:11px;color:#475569;">— ขึ้นเป็นหัวข้อสุดท้ายของใบตรวจให้อัตโนมัติเมื่อถึงกำหนด (ล็อก ลบ/ย้ายไม่ได้)</span> ' +
+    '<button type="button" onclick="mcChgOpenEdit()" style="margin-left:8px;padding:3px 10px;border:1px solid #0ea5e9;color:#0369a1;border-radius:6px;background:#fff;cursor:pointer;font-family:inherit;font-size:11px;">⚙️ ตั้งค่ารอบเปลี่ยนน้ำล้าง/น้ำยา/อุปกรณ์</button></td></tr>';
   h += '</tbody></table>' +
     '<div style="margin-top:12px;"><button type="button" onclick="mceAddM()" class="btn btn-outline" style="width:auto;margin:0;padding:8px 16px;">➕ เพิ่มเครื่องจักร</button></div>';
   el.innerHTML = h;
@@ -11144,7 +11196,7 @@ function mcExportCSV() {
     });
     Object.keys(r.chg || {}).forEach(function(k) {
       var ci = mcChg.find(function(z){ return z.id === k; });
-      rows.push([r.date, r.inspector||'', 'เปลี่ยนถ่ายน้ำล้าง/น้ำยา', (ci ? ci.name + (ci.pos ? ' Pos ' + ci.pos : '') : k), '', r.chg[k]]
+      rows.push([r.date, r.inspector||'', 'เปลี่ยนถ่ายน้ำล้าง/น้ำยา/อุปกรณ์', (ci ? ci.name + (ci.pos ? ' Pos ' + ci.pos : '') : k), '', r.chg[k]]
         .map(function(x){ return '"'+String(x||'').replace(/"/g,'""')+'"'; }).join(','));
     });
   });
