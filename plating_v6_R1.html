@@ -1798,7 +1798,7 @@ function tab(t) {
   if (t === 'summary') { renderSummary(); renderSummaryMonthTable(); renderChemAccum(); }
   if (t === 'chart') renderCharts();
   if (t === 'chem') { renderChemStockSelect(); renderChemStockCard(); }
-  if (t === 'thick') { populateThickFilter(); renderThickHistory(); renderThickChart(); }
+  if (t === 'thick') { try { thickStdCheck(); } catch(e){} populateThickFilter(); renderThickHistory(); renderThickChart(); }
   if (t === 'qa')    { qaRenderHistory(); qaRenderChart(); }
   if (t === 'job')   { jobMasterLoad(); }
   if (t === 'mcheck') { mcInit(); }
@@ -7156,6 +7156,7 @@ function thickInit() {
   var d = document.getElementById('thickDate');
   if (d) d.value = now.toISOString().slice(0,10);
   thickAutoTime();
+  try { thickStdCheck(); } catch(e){}
 }
 
 function thickAutoTime() {
@@ -7164,6 +7165,62 @@ function thickAutoTime() {
   var mm = String(now.getMinutes()).padStart(2,'0');
   var el = document.getElementById('thickTime');
   if (el) el.value = hh + ':' + mm;
+}
+
+
+// ── ทวนสอบเครื่องวัดด้วยแผ่นมาตรฐาน (ต้องผ่านก่อนบันทึกชิ้น 1-3) ──
+function thickStdCfg() {
+  var c = { nom: 12, tol: 1 };
+  try { var d = JSON.parse(localStorage.getItem('thickStdCfg') || 'null'); if (d && d.nom > 0 && d.tol > 0) c = { nom: +d.nom, tol: +d.tol }; } catch(e){}
+  return c;
+}
+function thickStdSaveCfg() {
+  var n = parseFloat(document.getElementById('thickStdNom').value), t = parseFloat(document.getElementById('thickStdTol').value);
+  if (n > 0 && t > 0) { try { localStorage.setItem('thickStdCfg', JSON.stringify({ nom: n, tol: t })); } catch(e){} }
+  thickStdCheck();
+}
+function thickStdOk() {
+  var v = parseFloat((document.getElementById('thickStd') || {}).value);
+  if (isNaN(v)) return null;
+  var c = thickStdCfg();
+  return Math.abs(v - c.nom) <= c.tol + 1e-9;
+}
+function thickStdCheck() {
+  var c = thickStdCfg(), el = document.getElementById('thickStd');
+  if (!el) return;
+  var txt = document.getElementById('thickStdTxt'); if (txt) txt.textContent = c.nom + ' ± ' + c.tol + ' µm';
+  var adm = document.getElementById('thickStdAdm');
+  if (adm) { var isA = (window._currentRole === 'admin'); adm.style.display = isA ? 'block' : 'none'; if (isA) { document.getElementById('thickStdNom').value = c.nom; document.getElementById('thickStdTol').value = c.tol; } }
+  var ok = thickStdOk(), b = document.getElementById('thickStdBadge'), m = document.getElementById('thickStdMsg');
+  var lo = (c.nom - c.tol).toFixed(1), hi = (c.nom + c.tol).toFixed(1);
+  if (ok === null) { b.textContent = 'รอวัดแผ่นมาตรฐาน'; b.style.background = '#e2e8f0'; b.style.color = '#64748b'; m.style.display = 'none'; el.style.borderColor = ''; }
+  else if (ok) { b.textContent = '✅ STD ผ่าน (' + lo + '–' + hi + ')'; b.style.background = '#f0fdf4'; b.style.color = '#16a34a'; m.style.display = 'none'; el.style.borderColor = '#16a34a'; }
+  else {
+    b.textContent = '❌ STD ไม่ผ่าน'; b.style.background = '#fef2f2'; b.style.color = '#dc2626'; el.style.borderColor = '#dc2626';
+    m.innerHTML = '⛔ วัดแผ่นมาตรฐานได้ ' + parseFloat(el.value).toFixed(2) + ' µm (ต้อง ' + lo + '–' + hi + ')<br>👉 ปรับ Calibration เครื่องวัด แล้ววัดแผ่นมาตรฐานใหม่ จึงจะบันทึกชิ้นที่ 1–3 ได้' +
+      '<br><span style="color:#7c3aed;">စက်ကို ပြန်ချိန်ညှိပြီး စံနှုန်းပြားကို ပြန်တိုင်းပါ</span>' +
+      '<br><button type="button" onclick="thickStdLogFail()" style="margin-top:6px;padding:5px 10px;border:1px solid #dc2626;color:#dc2626;background:#fff;border-radius:7px;font-family:inherit;font-size:11px;font-weight:700;cursor:pointer;">📝 บันทึกว่า STD ไม่ผ่าน (ปรับ Calibration)</button>';
+    m.style.display = 'block';
+  }
+  var lock = (ok !== true);
+  ['thick1','thick2','thick3'].forEach(function(id) { var e = document.getElementById(id); if (e) { e.disabled = lock; e.style.opacity = lock ? '.45' : ''; } });
+  var pc = document.getElementById('thickPieces'); if (pc) pc.title = lock ? 'ต้องวัดแผ่นมาตรฐาน (STD) ให้ผ่านก่อน' : '';
+}
+function thickStdLogFail() {
+  var v = parseFloat(document.getElementById('thickStd').value);
+  if (isNaN(v) || thickStdOk() !== false) return;
+  thickAutoTime();
+  var c = thickStdCfg();
+  var rec = { id: Date.now(), date: document.getElementById('thickDate').value, time: document.getElementById('thickTime').value,
+    v1: null, v2: null, v3: null, avg: null, status: 'STD✗', std: v, stdOk: false, stdFail: true,
+    note: 'ปรับ Calibration · STD ' + v.toFixed(2) + ' (ต้อง ' + c.nom + '±' + c.tol + ')', min: parseFloat(document.getElementById('thickMin').value) || 0, max: parseFloat(document.getElementById('thickMax').value) || 999 };
+  thickRecords.unshift(rec);
+  try { localStorage.setItem('r1_thickRecords', JSON.stringify(thickRecords)); } catch(e){}
+  thickFbSave();
+  document.getElementById('thickStd').value = '';
+  thickStdCheck();
+  populateThickFilter(); renderThickHistory(); renderThickChart();
+  showToast('thick', '📝 บันทึกเหตุการณ์ STD ไม่ผ่านแล้ว — ปรับ Calibration แล้ววัดใหม่', 'ok');
 }
 
 function calcThickAvg() {
@@ -7208,6 +7265,9 @@ function addThickRecord() {
   var mx   = parseFloat(document.getElementById('thickMax').value) || 999;
 
   if (!date) { showToast('thick','กรุณาระบุวันที่','err'); return; }
+  var stdV = parseFloat(document.getElementById('thickStd').value);
+  if (isNaN(stdV)) { showToast('thick','⛔ ต้องวัดแผ่นมาตรฐาน (STD) ก่อนบันทึกชิ้นที่ 1–3','err'); try { document.getElementById('thickStd').focus(); } catch(e){} return; }
+  if (thickStdOk() !== true) { showToast('thick','⛔ STD ไม่ผ่าน — ปรับ Calibration แล้ววัดใหม่ก่อน','err'); return; }
   var filled = [v1,v2,v3].filter(function(v){ return !isNaN(v) && v >= 0; });
   if (filled.length < 3) { showToast('thick','กรุณากรอกค่าความหนาทั้ง 3 ชิ้น','err'); return; }
 
@@ -7215,7 +7275,7 @@ function addThickRecord() {
   var status = avg < mn ? 'ต่ำ' : avg > mx ? 'สูง' : 'ผ่าน';
 
   var rec = { id: Date.now(), date: date, time: time,
-    v1: v1, v2: v2, v3: v3, avg: avg, status: status, note: note,
+    v1: v1, v2: v2, v3: v3, avg: avg, status: status, note: note, std: stdV, stdOk: true,
     min: mn, max: mx };
 
   thickRecords.unshift(rec);
@@ -7225,9 +7285,10 @@ function addThickRecord() {
   thickFbSave();
 
   // Clear inputs
-  ['thick1','thick2','thick3','thickNote'].forEach(function(id){
+  ['thick1','thick2','thick3','thickNote','thickStd'].forEach(function(id){
     document.getElementById(id).value = '';
   });
+  thickStdCheck();
   document.getElementById('thickAvgDisplay').textContent = '–';
   document.getElementById('thickStatusBadge').textContent = 'รอข้อมูล';
   document.getElementById('thickStatusBadge').style.background = '#e2e8f0';
@@ -7284,11 +7345,21 @@ function renderThickHistory() {
   var tbody = document.getElementById('thickBody');
   if (!tbody) return;
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:20px;">ยังไม่มีข้อมูล</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--text-muted);padding:20px;">ยังไม่มีข้อมูล</td></tr>';
     return;
   }
 
+  // ระบุแถวที่น่าสงสัย: แถวล่าสุดที่ STD ผ่านก่อนเหตุการณ์ STD ไม่ผ่าน (วันเดียวกัน)
+  var suspect = {};
+  rows.forEach(function(r, i) { if (r.stdFail) { for (var k = i + 1; k < rows.length; k++) { if (rows[k].date !== r.date) break; if (!rows[k].stdFail) { suspect[rows[k].id] = 1; break; } } } });
   tbody.innerHTML = rows.map(function(r) {
+    if (r.stdFail) {
+      var dl = new Date(r.date+'T00:00:00').toLocaleDateString('th-TH',{day:'numeric',month:'short'});
+      return '<tr style="background:#fff7ed;"><td class="td-l">' + dl + '</td><td>' + r.time + '</td>' +
+        '<td style="font-weight:700;color:#dc2626;">❌ ' + (r.std||0).toFixed(2) + '</td><td colspan="4" style="color:#9a3412;font-weight:600;font-size:11px;">🔧 STD ไม่ผ่าน — ปรับ Calibration</td>' +
+        '<td><span style="background:#fff7ed;color:#ea580c;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:600;">🔧 ปรับเครื่อง</span></td>' +
+        '<td class="td-l" style="font-size:10px;color:var(--text-muted);">' + (r.note||'–') + '</td><td><button class="del-btn" onclick="delThickRecord(' + r.id + ')">✕</button></td></tr>';
+    }
     var dateLabel = new Date(r.date+'T00:00:00').toLocaleDateString('th-TH',{day:'numeric',month:'short'});
     var statusColor = r.status==='ผ่าน'
       ? 'background:#f0fdf4;color:#16a34a;'
@@ -7299,12 +7370,13 @@ function renderThickHistory() {
     return '<tr>' +
       '<td class="td-l">' + dateLabel + '</td>' +
       '<td>' + r.time + '</td>' +
+      '<td style="font-weight:700;color:' + (r.std==null ? '#94a3b8' : (r.stdOk===false ? '#dc2626' : '#16a34a')) + ';">' + (r.std==null ? '–' : ((r.stdOk===false ? '❌ ' : '✅ ') + (+r.std).toFixed(2))) + '</td>' +
       '<td>' + (r.v1||0).toFixed(2) + '</td>' +
       '<td>' + (r.v2||0).toFixed(2) + '</td>' +
       '<td>' + (r.v3||0).toFixed(2) + '</td>' +
       '<td style="font-weight:700;color:var(--blue);">' + (r.avg||0).toFixed(2) + '</td>' +
       '<td><span style="' + statusColor + 'padding:2px 8px;border-radius:10px;font-size:10px;font-weight:600;">' + statusText + '</span></td>' +
-      '<td class="td-l" style="max-width:120px;overflow:hidden;text-overflow:ellipsis;font-size:10px;color:var(--text-muted);">' + (r.note||'–') + '</td>' +
+      '<td class="td-l" style="max-width:120px;overflow:hidden;text-overflow:ellipsis;font-size:10px;color:var(--text-muted);">' + (suspect[r.id] ? '<b style="color:#ea580c;">⚠ ตรวจทวน (STD ชั่วโมงถัดไปไม่ผ่าน)</b> ' : '') + (r.note||'–') + '</td>' +
       '<td><button class="del-btn" onclick="delThickRecord(' + r.id + ')">✕</button></td>' +
     '</tr>';
   }).join('');
@@ -7324,7 +7396,7 @@ function renderThickChart() {
   var rows = (selDate
     ? thickRecords.filter(function(r){ return r.date === selDate; })
     : thickRecords
-  ).slice().reverse();
+  ).filter(function(r){ return !r.stdFail; }).slice().reverse();
 
   if (_thickChartObj) { _thickChartObj.destroy(); _thickChartObj = null; }
 
@@ -7339,7 +7411,7 @@ function renderThickChart() {
   var mx = parseFloat(rows[rows.length-1].max) || 15;
 
   // แกนนอน = เวลา, แกนตั้ง = ความหนา µm
-  var timeLabels = rows.map(function(r){ return r.time; });
+  var timeLabels = rows.map(function(r){ var n = (r.note || '').trim(); return n ? [r.time, n.length > 9 ? n.slice(0, 9) + '…' : n] : [r.time, '']; });
   var avgData    = rows.map(function(r){ return r.avg; });
 
   // สีจุดตามเกณฑ์
@@ -7385,6 +7457,18 @@ function renderThickChart() {
         }
       ]
     },
+    plugins: [{
+      id: 'partDivider',
+      afterDatasetsDraw: function(ch) {
+        var xs = ch.scales.x, a = ch.chartArea, g = ch.ctx;
+        g.save(); g.setLineDash([3, 4]); g.strokeStyle = '#94a3b8'; g.lineWidth = 1;
+        for (var i = 1; i < rows.length; i++) {
+          var p = (rows[i-1].note || '').trim().toLowerCase(), q = (rows[i].note || '').trim().toLowerCase();
+          if (p && q && p !== q) { var x = (xs.getPixelForValue(i - 1) + xs.getPixelForValue(i)) / 2; g.beginPath(); g.moveTo(x, a.top); g.lineTo(x, a.bottom); g.stroke(); }
+        }
+        g.restore();
+      }
+    }],
     options: {
       responsive: true,
       spanGaps: false,
@@ -7392,7 +7476,7 @@ function renderThickChart() {
         legend: { position: 'top', labels: { font: { size: 11 }, boxWidth: 14 } },
         tooltip: {
           callbacks: {
-            title: function(items){ return 'เวลา ' + items[0].label; },
+            title: function(items){ var rr = rows[items[0].dataIndex]; return 'เวลา ' + rr.time + (rr.note ? '  ·  ' + rr.note : ''); },
             label: function(item){
               if (item.datasetIndex === 0) {
                 var r = rows[item.dataIndex];
@@ -7401,6 +7485,7 @@ function renderThickChart() {
                   'ชิ้น 1: ' + (r.v1||0).toFixed(2) + ' µm',
                   'ชิ้น 2: ' + (r.v2||0).toFixed(2) + ' µm',
                   'ชิ้น 3: ' + (r.v3||0).toFixed(2) + ' µm',
+                  'STD: ' + (r.std==null ? '–' : (+r.std).toFixed(2) + ' µm'),
                 ];
               }
               return item.dataset.label + ': ' + item.parsed.y.toFixed(2) + ' µm';
@@ -7411,7 +7496,7 @@ function renderThickChart() {
       scales: {
         x: {
           type: 'category',
-          title: { display: true, text: 'เวลา', font: { size: 11 } },
+          title: { display: true, text: 'เวลา / หมายเหตุ (เส้นประ = เปลี่ยนชิ้นงาน)', font: { size: 11 } },
           ticks: { font: { size: 12 }, maxRotation: 0 },
           offset: true,
         },
@@ -8368,7 +8453,18 @@ async function confirmJobOut() {
       </div>
     </div>
 
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px;">
+    <div id="thickStdBox" style="border:1.5px solid #cbd5e1;border-radius:10px;padding:10px;margin-bottom:10px;background:#f8fafc;">
+      <div style="font-size:12px;font-weight:700;color:var(--navy);">🎯 ทวนสอบเครื่องวัดก่อน: แผ่นมาตรฐาน <span id="thickStdTxt">12 ± 1 µm</span></div>
+      <div style="font-size:11px;font-weight:600;color:#7c3aed;">စံနှုန်းပြားဖြင့် စက်ကို အရင်စစ်ပါ — ဖြတ်မှသာ အပိုင်း ၁-၃ ကို မှတ်သားနိုင်သည်</div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;">
+        <input type="number" id="thickStd" step="0.1" min="0" inputmode="decimal" placeholder="STD เช่น 12.0" oninput="thickStdCheck()" style="max-width:150px;font-weight:700;">
+        <span id="thickStdBadge" style="font-size:12px;font-weight:700;padding:6px 12px;border-radius:16px;background:#e2e8f0;color:#64748b;">รอวัดแผ่นมาตรฐาน</span>
+      </div>
+      <div id="thickStdMsg" style="display:none;margin-top:8px;padding:8px 10px;border-radius:8px;background:#fef2f2;border:1.5px solid #dc2626;color:#991b1b;font-size:12px;font-weight:600;line-height:1.5;"></div>
+      <div id="thickStdAdm" style="display:none;margin-top:8px;font-size:11px;color:var(--text-muted);">Admin: ค่ามาตรฐาน <input type="number" id="thickStdNom" step="0.1" style="width:64px;padding:3px 5px;" oninput="thickStdSaveCfg()"> ± <input type="number" id="thickStdTol" step="0.1" style="width:56px;padding:3px 5px;" oninput="thickStdSaveCfg()"> µm</div>
+    </div>
+
+    <div id="thickPieces" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px;">
       <div class="field" style="margin:0;">
         <label>ชิ้นที่ 1 (µm)</label>
         <input type="number" id="thick1" placeholder="0.0" step="0.1" min="0" inputmode="decimal" oninput="calcThickAvg()">
@@ -8439,6 +8535,7 @@ async function confirmJobOut() {
           <tr>
             <th style="text-align:left;">วันที่</th>
             <th>เวลา</th>
+            <th style="background:#1e3a5f;">STD (µm)</th>
             <th>ชิ้น 1</th>
             <th>ชิ้น 2</th>
             <th>ชิ้น 3</th>
@@ -8449,7 +8546,7 @@ async function confirmJobOut() {
           </tr>
         </thead>
         <tbody id="thickBody">
-          <tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:20px;">ยังไม่มีข้อมูล</td></tr>
+          <tr><td colspan="10" style="text-align:center;color:var(--text-muted);padding:20px;">ยังไม่มีข้อมูล</td></tr>
         </tbody>
       </table>
     </div>
@@ -10365,6 +10462,10 @@ function mcChgState(it, D) {
   if (it.baseDone && it.baseDone > last) last = it.baseDone;
   if (start && last && last < start) last = '';
   var st = { last: last, due: false, next: '', over: 0 };
+  if (it.ft === 'days' && start && D < start) {
+    var ds0 = it.fd || [], x0 = start; for (var k0 = 0; k0 < 8 && ds0.indexOf(_mcWd(x0)) === -1; k0++) x0 = _mcAddDays(x0, 1);
+    st.next = ds0.length ? x0 : ''; return st;
+  }
   if (start && D < start) { st.next = start; return st; }
   if (it.ft === 'days') {
     var ds = it.fd || [];
@@ -10495,7 +10596,8 @@ function _mcChgNextText(r) {
   var st = mcChgState(it, today);
   if (st.due) return '<span style="color:#dc2626;font-weight:700;">⚠ ถึงกำหนดวันนี้</span>';
   if (!st.next) return '–';
-  return '<b>' + _mcFmtDMY(st.next) + '</b> <span style="color:#64748b;">(' + MC_WD[_mcWd(st.next)] + ')</span>';
+  var note = it.ft === 'days' ? (it.start > today ? 'เริ่มนับ ' + _mcFmtDMY(it.start) : 'ตามวันที่ติ๊ก · เริ่มแล้ว') : (st.last ? 'นับจากครั้งก่อน ' + _mcFmtDMY(st.last) : 'ยังไม่เคยทำ → นับจากวันเริ่ม');
+  return '<b>' + _mcFmtDMY(st.next) + '</b> <span style="color:#64748b;">(' + MC_WD[_mcWd(st.next)] + ')</span><div style="font-size:9px;color:#94a3b8;line-height:1.3;">' + note + '</div>';
 }
 function mcChgOpenEdit() {
   if (!mcIsAdmin()) { showToast('mcheck','🔒 เฉพาะ Admin · Admin သာ ပြင်ဆင်နိုင်သည်','err'); return; }
@@ -11089,13 +11191,23 @@ function mcViewRecord(id) {
   document.getElementById('mcDate').value = rec.date;
   mcLoadDateRecord();
   tab('mcheck');
-  setTimeout(function() {
+  // เลื่อนแบบทันที (ไม่ smooth) และย้ำอีกครั้งหลังข้อมูลซิงค์เสร็จ กันหน้าเด้งกลับ/ถูกเรนเดอร์ทับ
+  function _go() {
     var d = document.getElementById('mcDate');
-    var t = d && (d.closest('.card') || d.parentElement);
-    if (t && t.scrollIntoView) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    else window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!d) return;
+    if (d.value !== rec.date) { d.value = rec.date; mcLoadDateRecord(); }
+    var g = d.parentElement.parentElement;
+    var y = g.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop) - 70;
+    window.scrollTo(0, Math.max(0, y));
+    return g;
+  }
+  setTimeout(function() {
+    var g = _go();
+    try { g.style.transition = 'box-shadow .3s'; g.style.boxShadow = '0 0 0 3px #f59e0b'; g.style.borderRadius = '10px'; setTimeout(function(){ g.style.boxShadow = ''; }, 2500); } catch(e){}
     try { showToast('mcheck', '✏️ เปิดใบตรวจวันที่ ' + rec.date + ' — แก้ไขแล้วกดบันทึก', 'ok'); } catch(e){}
-  }, 120);
+  }, 150);
+  setTimeout(_go, 700);
+  setTimeout(_go, 1800);
 }
 
 // ── พิมพ์ / Export PDF (เปิดหน้าต่างพิมพ์ → เลือก Save as PDF) ──
