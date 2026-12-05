@@ -10867,69 +10867,119 @@ function mcSaveDay() {
   try { mcGateApply(); } catch(e){}
 }
 
-// ── แก้ไขหัวข้อตรวจสอบ (เพิ่ม/ลบ/แก้) ──
+// ── แก้ไขหัวข้อตรวจสอบ: ตารางเหมือนใบพิมพ์ (เพิ่ม/ลบ/แก้/ย้าย) ──
+var mceDraft = [];   // [{ no, machine, machineMy, items:[{ id, _o, itemName, itemNameMy, standard, standardMy, method, methodMy }] }]
 function mcOpenEditList() {
   if (!mcIsAdmin()) { showToast('mcheck','🔒 เฉพาะ Admin · Admin သာ ပြင်ဆင်နိုင်သည်','err'); return; }
   var existing = document.getElementById('mcEditModal');
   if (existing) existing.remove();
   var modal = document.createElement('div');
   modal.id = 'mcEditModal';
-  modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:10px;';
   modal.innerHTML =
-    '<div style="background:#fff;border-radius:14px;padding:18px;width:100%;max-width:520px;max-height:85vh;overflow-y:auto;box-shadow:0 8px 32px rgba(0,0,0,.25);">' +
-      '<div style="font-size:14px;font-weight:700;color:var(--navy);margin-bottom:10px;">⚙️ แก้ไขหัวข้อตรวจสอบ</div>' +
-      '<div id="mcEditRows"></div>' +
-      '<button class="btn btn-outline" style="margin-top:6px;" onclick="mcAddEditRow()">➕ เพิ่มหัวข้อใหม่</button>' +
-      '<div style="display:flex;gap:8px;margin-top:14px;">' +
-        '<button class="btn btn-primary" style="margin:0;" onclick="mcSaveEditList()">💾 บันทึก</button>' +
-        '<button class="btn btn-outline" style="margin:0;width:auto;padding:10px 16px;" onclick="document.getElementById(&quot;mcEditModal&quot;).remove()">ยกเลิก</button>' +
+    '<div style="background:#fff;border-radius:14px;width:100%;max-width:1180px;height:94vh;display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,.25);">' +
+      '<div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
+        '<div style="font-size:15px;font-weight:700;color:var(--navy);">⚙️ แก้ไขหัวข้อตรวจสอบเครื่องจักร</div>' +
+        '<div style="font-size:11px;color:var(--text-muted);flex:1;min-width:200px;">แก้ในช่องได้เลย · บรรทัดบน = ไทย · บรรทัดล่าง (ม่วง) = မြန်မာ · เลขลำดับเรียงให้อัตโนมัติ</div>' +
+        '<button type="button" class="btn btn-primary" style="margin:0;width:auto;padding:8px 16px;" onclick="mceSave()">💾 บันทึก</button>' +
+        '<button type="button" class="btn btn-outline" style="margin:0;width:auto;padding:8px 14px;" onclick="mceClose()">ยกเลิก</button>' +
       '</div>' +
+      '<div id="mceBody" style="flex:1;overflow:auto;padding:0 12px 12px;"></div>' +
     '</div>';
   document.body.appendChild(modal);
-  modal.onclick = function(e){ if (e.target===modal) modal.remove(); };
-  mcEditDraft = mcItems.map(function(it){ return Object.assign({}, it); });
-  mcRenderEditRows();
+  modal.onclick = function(e){ if (e.target === modal) mceClose(); };
+  // จัดกลุ่มตามเครื่อง (no|ชื่อ) ตามลำดับที่ปรากฏ
+  var map = {}; mceDraft = [];
+  mcItems.forEach(function(it){
+    var k = it.no + '|' + it.machine;
+    if (!map[k]) { map[k] = { no: it.no, machine: it.machine || '', machineMy: it.machineMy || '', items: [] }; mceDraft.push(map[k]); }
+    map[k].items.push({ id: it.id, _o: it, itemName: it.itemName || '', itemNameMy: it.itemNameMy || '', standard: it.standard || '', standardMy: it.standardMy || '', method: it.method || '', methodMy: it.methodMy || '' });
+  });
+  mceRender();
 }
-var mcEditDraft = [];
-function mcRenderEditRows() {
-  var el = document.getElementById('mcEditRows');
-  if (!el) return;
-  el.innerHTML = mcEditDraft.map(function(it, idx) {
-    return '<div style="border:1px solid var(--border);border-radius:8px;padding:8px;margin-bottom:6px;">' +
-      '<div class="grid2" style="margin-bottom:4px;">' +
-        '<input type="text" value="' + mcEsc(it.machine) + '" oninput="mcEditUpd(' + idx + ',\'machine\',this.value)" placeholder="ชื่อเครื่องจักร/อุปกรณ์ (ไทย)" style="font-size:11px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;">' +
-        '<input type="text" value="' + mcEsc(it.itemName) + '" oninput="mcEditUpd(' + idx + ',\'itemName\',this.value)" placeholder="หัวข้อการตรวจสอบ (ไทย)" style="font-size:11px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;">' +
-      '</div>' +
-      '<div class="grid2" style="margin-bottom:4px;">' +
-        '<input type="text" value="' + mcEsc(it.machineMy||'') + '" oninput="mcEditUpd(' + idx + ',\'machineMy\',this.value)" placeholder="ชื่อเครื่องจักร/อุปกรณ์ (မြန်မာ)" style="font-size:11px;padding:6px 8px;border:1px solid #ddd6fe;border-radius:6px;font-family:inherit;color:#7c3aed;">' +
-        '<input type="text" value="' + mcEsc(it.itemNameMy||'') + '" oninput="mcEditUpd(' + idx + ',\'itemNameMy\',this.value)" placeholder="หัวข้อการตรวจสอบ (မြန်မာ)" style="font-size:11px;padding:6px 8px;border:1px solid #ddd6fe;border-radius:6px;font-family:inherit;color:#7c3aed;">' +
-      '</div>' +
-      '<div class="grid2" style="margin-bottom:4px;">' +
-        '<input type="text" value="' + mcEsc(it.standard) + '" oninput="mcEditUpd(' + idx + ',\'standard\',this.value)" placeholder="มาตรฐานการตรวจสอบ (ไทย)" style="font-size:11px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;">' +
-        '<input type="text" value="' + mcEsc(it.method) + '" oninput="mcEditUpd(' + idx + ',\'method\',this.value)" placeholder="วิธีการ/เครื่องมือ (ไทย)" style="font-size:11px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;">' +
-      '</div>' +
-      '<div class="grid2" style="margin-bottom:4px;">' +
-        '<input type="text" value="' + mcEsc(it.standardMy||'') + '" oninput="mcEditUpd(' + idx + ',\'standardMy\',this.value)" placeholder="มาตรฐานการตรวจสอบ (မြန်မာ)" style="font-size:11px;padding:6px 8px;border:1px solid #ddd6fe;border-radius:6px;font-family:inherit;color:#7c3aed;">' +
-        '<input type="text" value="' + mcEsc(it.methodMy||'') + '" oninput="mcEditUpd(' + idx + ',\'methodMy\',this.value)" placeholder="วิธีการ/เครื่องมือ (မြန်မာ)" style="font-size:11px;padding:6px 8px;border:1px solid #ddd6fe;border-radius:6px;font-family:inherit;color:#7c3aed;">' +
-      '</div>' +
-      '<button type="button" onclick="mcEditRemove(' + idx + ')" style="font-size:10px;color:var(--red);background:none;border:1px solid var(--red);border-radius:6px;padding:3px 9px;cursor:pointer;font-family:inherit;">🗑️ ลบหัวข้อนี้</button>' +
-    '</div>';
-  }).join('') || '<div style="font-size:11px;color:var(--text-muted);">ยังไม่มีหัวข้อ — กด "เพิ่มหัวข้อใหม่"</div>';
+function mceClose() { var m = document.getElementById('mcEditModal'); if (m) m.remove(); }
+function _mceNewItem() { return { id: 'mc-' + Date.now() + '-' + Math.floor(Math.random() * 1000), _o: null, itemName: '', itemNameMy: '', standard: '', standardMy: '', method: '', methodMy: '' }; }
+function mceRender() {
+  var el = document.getElementById('mceBody'); if (!el) return;
+  var IN = 'width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:12px;';
+  var INM = 'width:100%;box-sizing:border-box;padding:5px 8px;margin-top:3px;border:1px solid #ddd6fe;border-radius:6px;font-family:inherit;font-size:11px;color:#6d28d9;background:#faf5ff;';
+  var TH = 'padding:8px 6px;background:var(--navy);color:#fff;font-size:11px;position:sticky;top:0;z-index:2;border:1px solid #fff;';
+  var TD = 'border:1px solid #cbd5e1;padding:5px;vertical-align:top;';
+  var h = '<table style="width:100%;border-collapse:collapse;table-layout:fixed;min-width:980px;">' +
+    '<colgroup><col style="width:44px"><col style="width:200px"><col style="width:40px"><col><col><col style="width:170px"><col style="width:64px"></colgroup>' +
+    '<thead><tr><th style="' + TH + '">ลำดับ</th><th style="' + TH + '">ชื่อเครื่องจักร/อุปกรณ์</th><th style="' + TH + '">หัวข้อ</th><th style="' + TH + '">หัวข้อการตรวจสอบ</th><th style="' + TH + '">มาตรฐาน</th><th style="' + TH + '">วิธีการ/เครื่องมือ</th><th style="' + TH + '">จัดการ</th></tr></thead><tbody>';
+  if (!mceDraft.length) h += '<tr><td colspan="7" style="' + TD + 'text-align:center;color:var(--text-muted);padding:20px;">ยังไม่มีเครื่องจักร — กด "➕ เพิ่มเครื่องจักร" ด้านล่าง</td></tr>';
+  mceDraft.forEach(function(m, mi) {
+    var n = m.items.length || 1;
+    m.items.forEach(function(it, ii) {
+      h += '<tr>';
+      if (ii === 0) {
+        h += '<td rowspan="' + (n + 1) + '" style="' + TD + 'text-align:center;font-weight:700;font-size:14px;">' + (mi + 1) + '</td>' +
+          '<td rowspan="' + (n + 1) + '" style="' + TD + 'background:#f8fafc;">' +
+            '<input id="mce-m-' + mi + '" type="text" value="' + mcEsc(m.machine) + '" oninput="mceUpdM(' + mi + ',\'machine\',this.value)" placeholder="ชื่อเครื่องจักร (ไทย)" style="' + IN + 'font-weight:700;">' +
+            '<input type="text" value="' + mcEsc(m.machineMy) + '" oninput="mceUpdM(' + mi + ',\'machineMy\',this.value)" placeholder="မြန်မာ" style="' + INM + '">' +
+            '<div style="display:flex;gap:4px;margin-top:8px;flex-wrap:wrap;">' +
+              '<button type="button" title="ย้ายขึ้น" onclick="mceMoveM(' + mi + ',-1)" ' + (mi === 0 ? 'disabled ' : '') + 'style="padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:#fff;cursor:pointer;">▲</button>' +
+              '<button type="button" title="ย้ายลง" onclick="mceMoveM(' + mi + ',1)" ' + (mi === mceDraft.length - 1 ? 'disabled ' : '') + 'style="padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:#fff;cursor:pointer;">▼</button>' +
+              '<button type="button" onclick="mceDelM(' + mi + ')" style="padding:3px 8px;border:1px solid var(--red);color:var(--red);border-radius:6px;background:#fff;cursor:pointer;font-size:11px;">🗑 ลบเครื่อง</button>' +
+            '</div>' +
+          '</td>';
+      }
+      h += '<td style="' + TD + 'text-align:center;font-weight:600;">' + (ii + 1) + '</td>' +
+        '<td style="' + TD + '"><input id="mce-i-' + mi + '-' + ii + '" type="text" value="' + mcEsc(it.itemName) + '" oninput="mceUpdI(' + mi + ',' + ii + ',\'itemName\',this.value)" placeholder="หัวข้อการตรวจสอบ" style="' + IN + '"><input type="text" value="' + mcEsc(it.itemNameMy) + '" oninput="mceUpdI(' + mi + ',' + ii + ',\'itemNameMy\',this.value)" placeholder="မြန်မာ" style="' + INM + '"></td>' +
+        '<td style="' + TD + '"><input type="text" value="' + mcEsc(it.standard) + '" oninput="mceUpdI(' + mi + ',' + ii + ',\'standard\',this.value)" placeholder="มาตรฐาน" style="' + IN + '"><input type="text" value="' + mcEsc(it.standardMy) + '" oninput="mceUpdI(' + mi + ',' + ii + ',\'standardMy\',this.value)" placeholder="မြန်မာ" style="' + INM + '"></td>' +
+        '<td style="' + TD + '"><input type="text" value="' + mcEsc(it.method) + '" oninput="mceUpdI(' + mi + ',' + ii + ',\'method\',this.value)" placeholder="วิธีการ/เครื่องมือ" style="' + IN + '"><input type="text" value="' + mcEsc(it.methodMy) + '" oninput="mceUpdI(' + mi + ',' + ii + ',\'methodMy\',this.value)" placeholder="မြန်မာ" style="' + INM + '"></td>' +
+        '<td style="' + TD + 'text-align:center;white-space:nowrap;">' +
+          '<button type="button" title="คัดลอกแถวนี้" onclick="mceCopyI(' + mi + ',' + ii + ')" style="padding:4px 7px;border:1px solid var(--border);border-radius:6px;background:#fff;cursor:pointer;">⧉</button> ' +
+          '<button type="button" title="ลบหัวข้อนี้" onclick="mceDelI(' + mi + ',' + ii + ')" style="padding:4px 7px;border:1px solid var(--red);color:var(--red);border-radius:6px;background:#fff;cursor:pointer;">🗑</button>' +
+        '</td></tr>';
+    });
+    if (!m.items.length) h += '<tr><td colspan="5" style="' + TD + 'text-align:center;color:var(--text-muted);font-size:11px;">ยังไม่มีหัวข้อ</td></tr>';
+    h += '<tr><td colspan="5" style="' + TD + 'background:#f0f9ff;"><button type="button" onclick="mceAddI(' + mi + ')" style="padding:4px 12px;border:1px dashed #0ea5e9;color:#0369a1;border-radius:6px;background:#fff;cursor:pointer;font-family:inherit;font-size:12px;font-weight:600;">➕ เพิ่มหัวข้อในเครื่องนี้</button></td></tr>';
+  });
+  // แถวล็อก: เปลี่ยนถ่ายน้ำ/น้ำยา (ขึ้นท้ายใบตรวจเองเมื่อถึงกำหนด)
+  h += '<tr><td style="' + TD + 'text-align:center;font-weight:700;background:#e0f2fe;">' + (mceDraft.length + 1) + '</td>' +
+    '<td colspan="6" style="' + TD + 'background:#e0f2fe;"><span style="font-weight:700;color:var(--navy);">🔄 เปลี่ยนถ่ายน้ำล้าง/น้ำยา</span> <span style="font-size:11px;color:#475569;">— ขึ้นเป็นหัวข้อสุดท้ายของใบตรวจให้อัตโนมัติเมื่อถึงกำหนด (ล็อก ลบ/ย้ายไม่ได้)</span> ' +
+    '<button type="button" onclick="mcChgOpenEdit()" style="margin-left:8px;padding:3px 10px;border:1px solid #0ea5e9;color:#0369a1;border-radius:6px;background:#fff;cursor:pointer;font-family:inherit;font-size:11px;">⚙️ ตั้งค่ารอบเปลี่ยนถ่าย</button></td></tr>';
+  h += '</tbody></table>' +
+    '<div style="margin-top:12px;"><button type="button" onclick="mceAddM()" class="btn btn-outline" style="width:auto;margin:0;padding:8px 16px;">➕ เพิ่มเครื่องจักร</button></div>';
+  el.innerHTML = h;
 }
-function mcEditUpd(idx, field, val) { if (mcEditDraft[idx]) mcEditDraft[idx][field] = val; }
-function mcEditRemove(idx) { mcEditDraft.splice(idx,1); mcRenderEditRows(); }
-function mcAddEditRow() {
-  var maxNo = mcEditDraft.reduce(function(m,it){ return Math.max(m,it.no||0); }, 0);
-  mcEditDraft.push({ id:'mc-'+Date.now(), no:maxNo+1, machine:'', machineMy:'', itemNo:1, itemName:'', itemNameMy:'', standard:'', standardMy:'', method:'', methodMy:'' });
-  mcRenderEditRows();
-}
-function mcSaveEditList() {
-  mcItems = mcEditDraft.filter(function(it){ return it.machine && it.itemName; });
+function mceUpdM(mi, f, v) { if (mceDraft[mi]) { mceDraft[mi][f] = v; if (v) { var e = event && event.target; if (e) e.style.borderColor = ''; } } }
+function mceUpdI(mi, ii, f, v) { if (mceDraft[mi] && mceDraft[mi].items[ii]) { mceDraft[mi].items[ii][f] = v; if (v && f === 'itemName') { var e = event && event.target; if (e) e.style.borderColor = ''; } } }
+function mceAddM() { mceDraft.push({ no: mceDraft.length + 1, machine: '', machineMy: '', items: [_mceNewItem()] }); mceRender(); var el = document.getElementById('mce-m-' + (mceDraft.length - 1)); if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); } }
+function mceAddI(mi) { mceDraft[mi].items.push(_mceNewItem()); mceRender(); var el = document.getElementById('mce-i-' + mi + '-' + (mceDraft[mi].items.length - 1)); if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); } }
+function mceCopyI(mi, ii) { var s = mceDraft[mi].items[ii], c = _mceNewItem(); ['itemName','itemNameMy','standard','standardMy','method','methodMy'].forEach(function(k){ c[k] = s[k]; }); mceDraft[mi].items.splice(ii + 1, 0, c); mceRender(); var el = document.getElementById('mce-i-' + mi + '-' + (ii + 1)); if (el) el.focus(); }
+function mceDelI(mi, ii) { var it = mceDraft[mi].items[ii]; if ((it.itemName || it.standard || it.method) && !confirm('ลบหัวข้อ "' + (it.itemName || '(ไม่มีชื่อ)') + '" ?')) return; mceDraft[mi].items.splice(ii, 1); mceRender(); }
+function mceDelM(mi) { var m = mceDraft[mi]; if (!confirm('ลบเครื่อง "' + (m.machine || '(ไม่มีชื่อ)') + '" พร้อมหัวข้อทั้ง ' + m.items.length + ' รายการ ?')) return; mceDraft.splice(mi, 1); mceRender(); }
+function mceMoveM(mi, d) { var j = mi + d; if (j < 0 || j >= mceDraft.length) return; var t = mceDraft[mi]; mceDraft[mi] = mceDraft[j]; mceDraft[j] = t; mceRender(); }
+function mceSave() {
+  // ตรวจความครบถ้วน — ไม่ทิ้งแถวเงียบ ๆ
+  var bad = 0, first = null;
+  mceDraft.forEach(function(m, mi) {
+    var hasAny = m.machine || m.items.some(function(it){ return it.itemName || it.standard || it.method; });
+    if (!hasAny) return;
+    if (!m.machine) { bad++; var e = document.getElementById('mce-m-' + mi); if (e) { e.style.borderColor = '#dc2626'; first = first || e; } }
+    m.items.forEach(function(it, ii) {
+      if (!it.itemName && (it.standard || it.method || it.itemNameMy)) { bad++; var e2 = document.getElementById('mce-i-' + mi + '-' + ii); if (e2) { e2.style.borderColor = '#dc2626'; first = first || e2; } }
+    });
+  });
+  if (bad) { showToast('mcheck', '⚠️ มี ' + bad + ' ช่องสีแดงที่ยังไม่ได้กรอก (ชื่อเครื่อง/หัวข้อตรวจ)', 'err'); if (first) first.scrollIntoView({ block: 'center' }); return; }
+  var out = [], no = 0;
+  mceDraft.forEach(function(m) {
+    var items = m.items.filter(function(it){ return it.itemName; });
+    if (!m.machine || !items.length) return;
+    no++;
+    items.forEach(function(it, ii) {
+      out.push(Object.assign({}, it._o || {}, { id: it.id, no: no, machine: m.machine, machineMy: m.machineMy, itemNo: ii + 1, itemName: it.itemName, itemNameMy: it.itemNameMy, standard: it.standard, standardMy: it.standardMy, method: it.method, methodMy: it.methodMy }));
+    });
+  });
+  mcItems = out;
   mcSaveItems();
   mcFbSave();
-  document.getElementById('mcEditModal').remove();
+  mceClose();
   mcRenderChecklist();
-  showToast('mcheck','✅ บันทึกหัวข้อตรวจสอบแล้ว','ok');
+  showToast('mcheck', '✅ บันทึกหัวข้อตรวจสอบแล้ว (' + no + ' เครื่อง · ' + out.length + ' หัวข้อ)', 'ok');
 }
 
 // ── ประวัติย้อนหลัง ──
