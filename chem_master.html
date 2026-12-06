@@ -188,6 +188,7 @@ if ('caches' in window) {
   <button class="tab-btn active" onclick="tab('stock')">📦 Stock Card</button>
   <button class="tab-btn" onclick="tab('in')">📥 รับเข้า</button>
   <button class="tab-btn" onclick="tab('items')">⚙️ รายการเคมี</button>
+  <button class="tab-btn" onclick="tab('is')">📋 IS</button>
 </div>
 
 <div class="main">
@@ -329,6 +330,7 @@ if ('caches' in window) {
         <option value="">— เลือกรายการเคมี —</option>
       </select>
     </div>
+    <div id="inIsBox" style="display:none;margin:-4px 0 10px;"></div>
     <div class="grid2">
       <div class="field" style="margin:0;">
         <label>วันที่รับ</label>
@@ -477,6 +479,18 @@ if ('caches' in window) {
 </div>
 
 <!-- ══ TAB: รายการเคมี ══ -->
+<!-- ══ TAB: IS (Inspection Standard ของเคมีแต่ละตัว) ══ -->
+<div id="v-is" class="view">
+  <div class="card">
+    <div class="card-label">📋 Inspection Standard (IS) ของเคมีแต่ละตัว</div>
+    <div style="font-size:11px;color:var(--text-muted);margin-bottom:8px;">หน้างานกด "ดู IS" เพื่อเปิดมาตรฐานของเคมีตัวนั้น — ผู้ดูแล (admin) เป็นผู้เพิ่ม/แก้ไข</div>
+    <div class="field" style="margin-bottom:8px;"><input type="text" id="isSearch" placeholder="🔎 ค้นหา รหัส / ชื่อเคมี / ผู้ขาย / เลขที่ IS" oninput="renderIsTab()"></div>
+    <label style="display:flex;align-items:center;gap:6px;font-size:11px;margin-bottom:8px;cursor:pointer;"><input type="checkbox" id="isOnlyMissing" onchange="renderIsTab()"> แสดงเฉพาะที่ยังไม่มี IS</label>
+    <div id="isSummary" style="font-size:11px;font-weight:600;margin-bottom:6px;"></div>
+    <div id="isTable" style="overflow-x:auto;"></div>
+  </div>
+</div>
+
 <div id="v-items" class="view">
   <div class="card">
     <div class="card-label">⚙️ รายการเคมีทั้งหมด</div>
@@ -613,7 +627,7 @@ if ('caches' in window) {
 <script>
 // ══ CONFIG ══
 var SYSTEM_KEY = 'chem_master';
-var TAB_IDS = ['stock','in','items'];
+var TAB_IDS = ['stock','in','items','is'];
 var currentRole = '';
 var currentTabs = null;
 var currentUserName = ''; // ชื่อผู้ล็อกอิน — ใช้แสดงในประวัติการแก้ไข
@@ -685,6 +699,8 @@ function applyRole() {
   document.querySelectorAll('.tab-btn').forEach(function(btn, i){
     var tabId = TAB_IDS[i];
     var hidden = currentTabs && currentTabs.indexOf(tabId) === -1;
+    // tab IS: ใครเห็น Stock/รับเข้า/รายการเคมี ก็ดูมาตรฐานได้ (ไม่ต้องตั้งสิทธิ์ใหม่)
+    if (tabId === 'is' && currentTabs) hidden = !(currentTabs.indexOf('is') !== -1 || currentTabs.indexOf('stock') !== -1 || currentTabs.indexOf('in') !== -1 || currentTabs.indexOf('items') !== -1);
     btn.style.display = hidden ? 'none' : '';
   });
   var activeBtn = document.querySelector('.tab-btn.active');
@@ -700,7 +716,7 @@ function applyRole() {
 
 // ══ TAB ══
 function tab(t) {
-  ['stock','in','items'].forEach(function(n,i){
+  ['stock','in','items','is'].forEach(function(n,i){
     var el = document.getElementById('v-'+n);
     if (el) el.classList.toggle('active', n===t);
     var btns = document.querySelectorAll('.tab-btn');
@@ -709,6 +725,7 @@ function tab(t) {
   if (t==='stock') { populateStockSel(); renderStockCard(); }
   if (t==='in')    { renderInSelect(); loadQCTopics(); renderQCChecklist(); renderCertLinks(); try { pu5Init(); } catch(e){ console.warn('pu5Init', e); } }
   if (t==='items') { renderItemsList(); }
+  if (t==='is')    { renderIsTab(); }
 }
 
 // ══ LOCAL STORAGE ══
@@ -1344,12 +1361,131 @@ function removeQCTopic(i) {
   renderQCChecklist();
 }
 
+
+// ══════════════════════════════════════
+//  IS — Inspection Standard ของเคมีแต่ละตัว (เก็บที่รายการเคมี: isNo, isRev, isSpec, isUrl, isFileId/isFileName/isFileMime)
+// ══════════════════════════════════════
+function _isHas(it){ return !!(it && (it.isFileId || it.isUrl)); }
+function _isJs(v){ return String(v==null?'':v).replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
+function viewIs(itemId){
+  var it = chemItems.find(function(c){ return String(c.id) === String(itemId); });
+  if (!it || !_isHas(it)) { showToast('in','เคมีนี้ยังไม่มีไฟล์ IS','err'); return; }
+  if (it.isFileId) openFileNode(it.isFileId, it.isFileName || (it.isNo||'IS'), null);
+  else window.open(it.isUrl, '_blank');
+}
+function renderInIsBox(){
+  var box = document.getElementById('inIsBox'); if (!box) return;
+  var id = document.getElementById('inChemSel').value;
+  var it = chemItems.find(function(c){ return String(c.id) === String(id); });
+  if (!it) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  box.style.display = 'block';
+  if (!(it.isNo || it.isSpec || _isHas(it))) {
+    box.innerHTML = '<div style="padding:8px 10px;border:1px dashed #cbd5e1;border-radius:8px;background:#f8fafc;font-size:11px;color:var(--text-muted);">📋 ยังไม่มี IS ของเคมีนี้ — เพิ่มได้ที่ tab IS</div>';
+    return;
+  }
+  box.innerHTML = '<div style="padding:8px 10px;border:1.5px solid #93c5fd;border-radius:8px;background:#eff6ff;font-size:11.5px;display:flex;gap:8px;align-items:flex-start;justify-content:space-between;">' +
+    '<div><div style="font-weight:700;color:#1e3a5f;">📋 มาตรฐานตรวจรับ '+_pu5esc(it.isNo||'IS')+(it.isRev?' · Rev.'+_pu5esc(it.isRev):'')+'</div>' +
+    (it.isSpec ? '<div style="margin-top:3px;white-space:pre-line;">'+_pu5esc(it.isSpec)+'</div>' : '') + '</div>' +
+    (_isHas(it) ? '<button type="button" onclick="viewIs(\''+_isJs(it.id)+'\')" style="flex-shrink:0;background:#1d4ed8;color:#fff;border:none;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:600;cursor:pointer;">📄 ดู IS</button>' : '') + '</div>';
+}
+function renderIsTab(){
+  var host = document.getElementById('isTable'); if (!host) return;
+  var q = ((document.getElementById('isSearch')||{}).value||'').trim().toLowerCase();
+  var onlyMiss = !!(document.getElementById('isOnlyMissing')||{}).checked;
+  var isAdmin = currentRole === 'admin';
+  var have = chemItems.filter(_isHas).length;
+  var sm = document.getElementById('isSummary');
+  if (sm) sm.innerHTML = 'มี IS แล้ว <span style="color:#15803d;">'+have+'</span> / '+chemItems.length+' รายการ' + (chemItems.length-have ? ' · <span style="color:#dc2626;">ยังไม่มี '+(chemItems.length-have)+'</span>' : '');
+  var th = 'style="background:#1e3a5f;color:#fff;padding:6px 5px;border:1px solid #cbd5e1;font-size:10px;white-space:nowrap;"';
+  var td = 'style="padding:5px;border:1px solid #e2e8f0;font-size:11px;vertical-align:top;"';
+  var rows = chemItems.filter(function(it){
+    if (onlyMiss && _isHas(it)) return false;
+    return !q || ((it.code||'')+' '+(it.name||'')+' '+(it.supplier||'')+' '+(it.isNo||'')).toLowerCase().indexOf(q) >= 0;
+  });
+  var h = '<table style="border-collapse:collapse;min-width:100%;background:#fff;"><tr>' + ['รหัส','ชื่อเคมี','ผู้ขาย','เลขที่ IS','Rev.','สเปกหลัก','ไฟล์ IS',''].map(function(t){ return '<th '+th+'>'+t+'</th>'; }).join('') + '</tr>';
+  if (!rows.length) h += '<tr><td colspan="8" style="padding:16px;text-align:center;color:#94a3b8;border:1px solid #e2e8f0;">ไม่พบรายการ</td></tr>';
+  rows.forEach(function(it){
+    var has = _isHas(it);
+    h += '<tr style="'+(has?'':'background:#f8fafc;')+'">' +
+      '<td '+td+'>'+_pu5esc(it.code||'')+'</td><td '+td+'>'+_pu5esc(it.name||'')+'</td><td '+td+'>'+_pu5esc(it.supplier||'')+'</td>' +
+      '<td '+td+'>'+_pu5esc(it.isNo||'')+'</td><td '+td+'>'+_pu5esc(it.isRev||'')+'</td><td '+td+' style="white-space:pre-line;">'+_pu5esc(it.isSpec||'')+'</td>' +
+      '<td '+td+'>'+(has ? '<button onclick="viewIs(\''+_isJs(it.id)+'\')" style="background:#1d4ed8;color:#fff;border:none;border-radius:6px;padding:3px 9px;font-size:10.5px;cursor:pointer;">📄 ดู IS</button>' : '<span style="color:#94a3b8;">ยังไม่มี IS</span>')+'</td>' +
+      '<td '+td+'>'+(isAdmin ? '<button onclick="isOpenEdit(\''+_isJs(it.id)+'\')" style="background:#eff6ff;color:#1e40af;border:none;border-radius:6px;padding:3px 9px;font-size:10.5px;cursor:pointer;">แก้ไข</button>' : '')+'</td></tr>';
+  });
+  host.innerHTML = h + '</table>';
+}
+var _isEd = null; // {id, isNo, isRev, isSpec, isUrl, isFileId, isFileName, isFileMime}
+function isOpenEdit(id){
+  if (currentRole !== 'admin') return;
+  var it = chemItems.find(function(c){ return String(c.id) === String(id); }); if (!it) return;
+  _isEd = { id: it.id, isNo: it.isNo||'', isRev: it.isRev||'', isSpec: it.isSpec||'', isUrl: it.isUrl||'', isFileId: it.isFileId||'', isFileName: it.isFileName||'', isFileMime: it.isFileMime||'' };
+  var m = document.getElementById('isEditModal');
+  if (!m) { m = document.createElement('div'); m.id = 'isEditModal'; m.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;align-items:center;justify-content:center;padding:14px;'; document.body.appendChild(m); }
+  var inp = 'style="width:100%;padding:8px;border:1.5px solid var(--border);border-radius:8px;font-size:12px;box-sizing:border-box;"';
+  m.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:520px;width:100%;max-height:90vh;overflow:auto;padding:16px;">' +
+    '<div style="font-weight:700;font-size:14px;margin-bottom:10px;">📋 IS — '+_pu5esc(it.code||'')+' '+_pu5esc(it.name||'')+'</div>' +
+    '<label style="font-size:11px;">เลขที่ IS</label><input id="isFNo" '+inp+' value="'+_pu5esc(_isEd.isNo)+'" placeholder="เช่น IS-PU-010">' +
+    '<label style="font-size:11px;display:block;margin-top:8px;">Rev.</label><input id="isFRev" '+inp+' value="'+_pu5esc(_isEd.isRev)+'" placeholder="เช่น 0">' +
+    '<label style="font-size:11px;display:block;margin-top:8px;">สเปกหลัก (แสดงในหน้ารับเข้า — พิมพ์ได้หลายบรรทัด)</label><textarea id="isFSpec" rows="3" '+inp+' placeholder="เช่น Specific Gravity 1.10 ± 0.002 (ดูจาก Cert)">'+_pu5esc(_isEd.isSpec)+'</textarea>' +
+    '<div style="margin-top:10px;padding:8px;border:1px solid var(--border);border-radius:8px;background:#f8fafc;">' +
+      '<div style="font-size:11px;font-weight:600;margin-bottom:4px;">ไฟล์ IS (เลือกอย่างใดอย่างหนึ่ง)</div>' +
+      '<div id="isFFileInfo" style="font-size:11px;margin-bottom:6px;"></div>' +
+      '<input type="file" id="isFFile" accept="application/pdf,image/*" style="display:none;" onchange="isPickFile()">' +
+      '<button type="button" onclick="document.getElementById(\'isFFile\').click()" style="font-size:11px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:#fff;cursor:pointer;">📎 แนบไฟล์ (PDF/รูป ≤ 8MB)</button> ' +
+      '<button type="button" onclick="isClearFile()" style="font-size:11px;padding:6px 10px;border:1px solid #fca5a5;border-radius:7px;background:#fff;color:#dc2626;cursor:pointer;">ลบไฟล์</button>' +
+      '<label style="font-size:11px;display:block;margin-top:8px;">หรือวางลิงก์ (Google Drive / ไฟล์ในโฟลเดอร์ GitHub เช่น is/C-001.pdf)</label><input id="isFUrl" '+inp+' value="'+_pu5esc(_isEd.isUrl)+'" placeholder="https://...">' +
+      '<div id="isFUpStatus" style="font-size:11px;color:var(--text-muted);margin-top:4px;"></div></div>' +
+    '<div style="display:flex;gap:8px;margin-top:12px;"><button onclick="isSaveEdit()" style="flex:1;padding:10px;border:none;border-radius:9px;background:#16a34a;color:#fff;font-weight:700;cursor:pointer;">บันทึก</button>' +
+    '<button onclick="isCloseEdit()" style="flex:1;padding:10px;border:1px solid var(--border);border-radius:9px;background:#fff;cursor:pointer;">ยกเลิก</button></div></div>';
+  m.style.display = 'flex';
+  isRefreshFileInfo();
+}
+function isRefreshFileInfo(){
+  var el = document.getElementById('isFFileInfo'); if (!el || !_isEd) return;
+  el.innerHTML = _isEd.isFileId ? '📄 ไฟล์ที่แนบไว้: <b>'+_pu5esc(_isEd.isFileName||'IS')+'</b>' : '<span style="color:var(--text-muted);">ยังไม่ได้แนบไฟล์</span>';
+}
+function isCloseEdit(){ var m = document.getElementById('isEditModal'); if (m) m.style.display = 'none'; _isEd = null; }
+function isClearFile(){ if (!_isEd) return; _isEd.isFileId = ''; _isEd.isFileName = ''; _isEd.isFileMime = ''; isRefreshFileInfo(); }
+function isPickFile(){
+  var inp = document.getElementById('isFFile'), file = inp.files[0], st = document.getElementById('isFUpStatus');
+  if (!file || !_isEd) return;
+  if (file.size > 8*1024*1024) { st.textContent = '❌ ไฟล์ใหญ่เกินไป (จำกัด 8MB)'; inp.value = ''; return; }
+  st.textContent = '⏳ กำลังอัปโหลด...';
+  fileToBase64(file).then(function(b64){
+    var fileId = 'cf_' + Date.now() + '_' + Math.random().toString(36).slice(2,7);
+    return fetch(FB_FILES_PATH + '/' + fileId + '.json', { method:'PUT', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ fileName: file.name, mime: file.type, data: b64, uploadedAt: new Date().toISOString(), kind: 'IS' }) })
+    .then(function(res){
+      if (!res.ok) throw new Error('upload failed');
+      if (_isEd) { _isEd.isFileId = fileId; _isEd.isFileName = file.name; _isEd.isFileMime = file.type; isRefreshFileInfo(); }
+      st.textContent = '✅ อัปโหลดแล้ว: ' + file.name + ' (กด "บันทึก" เพื่อยืนยัน)';
+    });
+  }).catch(function(e){ st.textContent = '❌ อัปโหลดไม่สำเร็จ: ' + e.message; }).finally(function(){ inp.value = ''; });
+}
+function isSaveEdit(){
+  if (!_isEd || currentRole !== 'admin') return;
+  var it = chemItems.find(function(c){ return String(c.id) === String(_isEd.id); }); if (!it) return;
+  var url = (document.getElementById('isFUrl').value || '').trim();
+  if (url && !/^https?:\/\//i.test(url) && url.indexOf('/') < 0 && url.indexOf('.') < 0) { alert('ลิงก์ไม่ถูกต้อง'); return; }
+  if (url && !/^https?:\/\//i.test(url)) url = url.replace(/^\.?\//, ''); // path ในโฟลเดอร์เดียวกับหน้านี้ เช่น is/C-001.pdf
+  it.isNo = document.getElementById('isFNo').value.trim();
+  it.isRev = document.getElementById('isFRev').value.trim();
+  it.isSpec = document.getElementById('isFSpec').value.trim();
+  it.isUrl = url;
+  it.isFileId = _isEd.isFileId; it.isFileName = _isEd.isFileName; it.isFileMime = _isEd.isFileMime;
+  it.isUpdated = new Date().toISOString().slice(0,10);
+  saveLocal(); fbSave();
+  isCloseEdit(); renderIsTab(); try { renderInIsBox(); } catch(e){}
+  showToast('in','บันทึก IS แล้ว','ok');
+}
+
 // ══ ผูก PO เพื่อเป็นข้อมูลอ้างอิงตอนตัดสินใจ "จัดส่งตรงเวลา" (หัวข้อ QC แบบกดเลือกเองด้านล่าง) ══
 // เดิมคำนวณผ่าน/ไม่ผ่านอัตโนมัติจากการเทียบวันที่ แต่ PO ที่ auto-generate จากระบบสั่งซื้ออัตโนมัติบางใบยังไม่มี dueDate
 // (รอผู้อนุมัติกรอก) หรือยังไม่ได้รับการอนุมัติตอนที่ของมาถึงจริง เทียบอัตโนมัติแล้วอาจตัดสินผิดได้ — เปลี่ยนเป็นให้คนตัดสินเองแทน
 // dropdown นี้ยังมีประโยชน์อยู่: ช่วยผูกอ้างอิง PO ไว้ตรวจสอบย้อนหลังได้ และโชว์กำหนดส่งให้ดูประกอบการตัดสินใจ
 function onInChemSelChange() {
   var chemId = document.getElementById('inChemSel').value;
+  try { renderInIsBox(); } catch(e){}
   var item = chemItems.find(function(c){ return c.id===chemId; });
   var sel = document.getElementById('inPoRef');
   sel.innerHTML = '<option value="">— ไม่ผูก PO / ไม่ทราบเลข PO —</option>';
@@ -1450,7 +1586,10 @@ function todayStampDate(){
   return p2(d.getDate()) + '/' + p2(d.getMonth()+1) + '/' + String(d.getFullYear()).slice(-2);
 }
 
-function stampPdfFile(file, dateStr){
+function stampPdfFile(file, dateStr, opts){
+  opts = opts || {};
+  var col = opts.color || [0,0,0];
+  var txt = opts.lines || ['QC', dateStr, 'PASS'];
   return file.arrayBuffer().then(function(buf){
     return PDFLib.PDFDocument.load(buf);
   }).then(function(pdfDoc){
@@ -1459,13 +1598,15 @@ function stampPdfFile(file, dateStr){
       var w = page.getWidth(), h = page.getHeight();
       var r = Math.min(w, h) * 0.09;
       var cx = w - r - 24, cy = h - r - 24;
-      page.drawEllipse({ x: cx, y: cy, xScale: r, yScale: r, borderColor: PDFLib.rgb(0,0,0), borderWidth: 2 });
-      var lines = [{ t: 'QC', s: r*0.34 }, { t: dateStr, s: r*0.22 }, { t: 'PASS', s: r*0.30 }];
+      var c = PDFLib.rgb(col[0],col[1],col[2]);
+      page.drawEllipse({ x: cx, y: cy, xScale: r, yScale: r, borderColor: c, borderWidth: 2 });
+      var sizes = txt.length === 3 ? [r*0.34, r*0.22, r*0.30] : [r*0.34, r*0.22];
+      var lines = txt.map(function(t,i){ return { t: t, s: sizes[i] || r*0.3 }; });
       var totalH = lines.reduce(function(sum,l){ return sum + l.s*1.25; }, 0);
       var y = cy + totalH/2 - lines[0].s;
       lines.forEach(function(l){
         var tw = font.widthOfTextAtSize(l.t, l.s);
-        page.drawText(l.t, { x: cx - tw/2, y: y, size: l.s, font: font, color: PDFLib.rgb(0,0,0) });
+        page.drawText(l.t, { x: cx - tw/2, y: y, size: l.s, font: font, color: c });
         y -= l.s*1.25;
       });
       return pdfDoc.save();
@@ -1475,7 +1616,10 @@ function stampPdfFile(file, dateStr){
   });
 }
 
-function stampImageFile(file, dateStr){
+function stampImageFile(file, dateStr, opts){
+  opts = opts || {};
+  var col = opts.color ? 'rgb('+opts.color.join(',')+')' : '#000';
+  var txt = opts.lines || ['QC', dateStr, 'PASS'];
   return new Promise(function(resolve, reject){
     var img = new Image();
     img.onload = function(){
@@ -1485,15 +1629,14 @@ function stampImageFile(file, dateStr){
       ctx.drawImage(img, 0, 0);
       var r = Math.max(34, Math.min(img.width, img.height) * 0.08);
       var cx = img.width - r - 20, cy = r + 20;
-      ctx.strokeStyle = '#000'; ctx.lineWidth = Math.max(2, r*0.05);
+      ctx.strokeStyle = col; ctx.lineWidth = Math.max(2, r*0.05);
       ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.stroke();
-      ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = 'bold ' + Math.round(r*0.34) + 'px Arial';
-      ctx.fillText('QC', cx, cy - r*0.4);
-      ctx.font = 'bold ' + Math.round(r*0.22) + 'px Arial';
-      ctx.fillText(dateStr, cx, cy);
-      ctx.font = 'bold ' + Math.round(r*0.3) + 'px Arial';
-      ctx.fillText('PASS', cx, cy + r*0.42);
+      ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      var ys = txt.length === 3 ? [-0.4, 0, 0.42] : [-0.3, 0.3], fs = txt.length === 3 ? [0.34, 0.22, 0.3] : [0.34, 0.3];
+      txt.forEach(function(t,i){
+        ctx.font = 'bold ' + Math.round(r*(fs[i]||0.3)) + 'px Arial';
+        ctx.fillText(t, cx, cy + r*(ys[i]||0));
+      });
       canvas.toBlob(function(blob){
         resolve(new File([blob], file.name, { type: file.type || 'image/png' }));
       }, file.type || 'image/png', 0.95);
@@ -1501,6 +1644,22 @@ function stampImageFile(file, dateStr){
     img.onerror = reject;
     img.src = URL.createObjectURL(file);
   });
+}
+
+// วันที่ (YYYY-MM-DD) → dd/mm/yy สำหรับตรา
+function _stampDateFromIso(iso){
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+  return m ? (m[3] + '/' + m[2] + '/' + m[1].slice(-2)) : todayStampDate();
+}
+// ผ่าน → ตรา QC / วันที่รับเข้า / PASS (ดำ) · ไม่ผ่าน → ตรา QC / NG (แดง) · ยังไม่ตัดสิน → ไม่ประทับ
+function stampCertByResult(file, result, isoDate){
+  var ok = file.type === 'application/pdf', img = file.type && file.type.indexOf('image/') === 0;
+  if (!ok && !img) return Promise.resolve(file);
+  var fn = ok ? stampPdfFile : stampImageFile, p;
+  if (result === 'pass') p = fn(file, _stampDateFromIso(isoDate));
+  else if (result === 'fail') p = fn(file, '', { lines: ['QC','NG'], color: [220,38,38] });
+  else return Promise.resolve(file);
+  return p.catch(function(){ return file; });
 }
 
 function stampCertIfPass(file, qcResultValue){
@@ -1554,11 +1713,11 @@ function uploadCertFile() {
   }
   var statusEl = document.getElementById('certUploadStatus');
   var btn = document.getElementById('certFilePickBtn');
-  var willStamp = (_qcResult === 'pass') && (file.type === 'application/pdf' || (file.type && file.type.indexOf('image/') === 0));
+  var willStamp = false; // ตรา QC PASS ซ้อนตอนเปิดดูตามผลล่าสุด (ไม่ฝังลงไฟล์แล้ว)
   statusEl.style.display = 'block'; statusEl.textContent = willStamp ? '⏳ กำลังประทับตรา QC PASS และอัปโหลด...' : '⏳ กำลังอัปโหลด...';
   btn.disabled = true;
 
-  stampCertIfPass(file, _qcResult).then(function(fileToSend){
+  stampCertIfPass(file, '').then(function(fileToSend){
     return fileToBase64(fileToSend);
   }).then(function(b64){
     var fileId = 'cf_' + Date.now() + '_' + Math.random().toString(36).slice(2,7);
@@ -1580,20 +1739,38 @@ function uploadCertFile() {
   });
 }
 
-// เปิดดูไฟล์แนบที่อัปโหลดไว้ (ดึง base64 มาสร้างเป็น Blob แล้วเปิดแท็บใหม่)
-function viewCertFile(fileId, name) {
+// เปิดดูไฟล์แนบที่อัปโหลดไว้ (ดึง base64 → Blob → แท็บใหม่) · ถ้าเป็นไฟล์ Cert ของรายการรับเข้า จะประทับตรา QC PASS/NG ซ้อนตามผลล่าสุด
+// recId = id รายการรับเข้า (เว้นว่าง = ใช้ผล QC และวันที่รับในฟอร์มที่กำลังกรอก)
+function _b64ToFile(f, name){
+  var byteChars = atob(f.data), bytes = new Uint8Array(byteChars.length);
+  for (var i=0;i<byteChars.length;i++) bytes[i] = byteChars.charCodeAt(i);
+  return new File([bytes], name || f.fileName || 'file', { type: f.mime || 'application/octet-stream' });
+}
+function openFileNode(fileId, name, ctx) {
+  var w = null; try { w = window.open('', '_blank'); } catch(e){}
   fetch(FB_FILES_PATH + '/' + fileId + '.json').then(function(res){ return res.json(); }).then(function(f){
-    if (!f || !f.data) { showToast('in','ไม่พบไฟล์แนบนี้ (อาจถูกลบ)','err'); return; }
-    var mime = f.mime || 'application/octet-stream';
-    var byteChars = atob(f.data);
-    var bytes = new Uint8Array(byteChars.length);
-    for (var i=0;i<byteChars.length;i++) bytes[i] = byteChars.charCodeAt(i);
-    var blob = new Blob([bytes], {type: mime});
-    var blobUrl = URL.createObjectURL(blob);
-    window.open(blobUrl, '_blank');
+    if (!f || !f.data) { if (w) w.close(); showToast('in','ไม่พบไฟล์แนบนี้ (อาจถูกลบ)','err'); return; }
+    var file = _b64ToFile(f, name);
+    var job = (ctx && !f.qcStamped) ? stampCertByResult(file, ctx.result, ctx.date) : Promise.resolve(file);
+    return job.then(function(out){
+      var blobUrl = URL.createObjectURL(out);
+      if (w) w.location.href = blobUrl; else window.open(blobUrl, '_blank');
+    });
   }).catch(function(){
+    if (w) w.close();
     showToast('in','เปิดไฟล์ไม่สำเร็จ','err');
   });
+}
+function viewCertFile(fileId, name, recId) {
+  var ctx;
+  if (recId) {
+    var rec = chemRecords.find(function(r){ return String(r.id) === String(recId); }) || {};
+    ctx = { result: rec.qcResult || '', date: rec.date || '' };
+  } else {
+    var d = document.getElementById('inDate');
+    ctx = { result: _qcResult || '', date: (d && d.value) || '' };
+  }
+  openFileNode(fileId, name, ctx);
 }
 
 function addChemIn() {
@@ -1696,7 +1873,7 @@ function pu5Rows() {
     var pack = _pu5Topic(r, /บรรจุภัณฑ์/), coa = _pu5Topic(r, /COA|Certificate.*สเปก|สเปก/);
     var failed = [], names = r.qcTopicNames || [], res = r.qcTopicResults || {};
     names.forEach(function(n, i){ if (res[i] === 'fail') failed.push(n); });
-    var row = { rec: r, date: r.date||'', supplier: it.supplier||'', item: (it.code ? it.code+' — ' : '')+(it.name||''), bucket: r.bucket||0, liter: r.liter||0,
+    var row = { rec: r, itemId: it.id||'', date: r.date||'', supplier: it.supplier||'', item: (it.code ? it.code+' — ' : '')+(it.name||''), bucket: r.bucket||0, liter: r.liter||0,
       po: po, pack: pack, coa: coa, certNo: r.certNo||'', result: r.qcResult||'', inspector: r.receiver||r.inspector||'', failed: failed, reason: r.qcFailReason||'' };
     if (q && (row.supplier+' '+row.item+' '+row.po+' '+row.certNo+' '+row.inspector).toLowerCase().indexOf(q) < 0) return;
     rows.push(row);
@@ -1718,16 +1895,32 @@ function renderPu5Report() {
   var th = 'style="background:#1e3a5f;color:#fff;padding:6px 5px;border:1px solid #cbd5e1;font-size:10px;white-space:nowrap;"';
   var td = 'style="padding:5px;border:1px solid #e2e8f0;text-align:center;font-size:11px;white-space:nowrap;"', tdl = 'style="padding:5px;border:1px solid #e2e8f0;text-align:left;font-size:11px;"';
   var h = '<table style="border-collapse:collapse;min-width:100%;background:#fff;"><tr>' +
-    ['วันที่','ผู้ขาย','รายการวัตถุดิบ','จำนวนรับเข้า<br>(ถัง)','ปริมาณ<br>(ลิตร)','P/O No.','สภาพ<br>บรรจุภัณฑ์','Certificate No.','คุณภาพเคมี<br>(COA ตรงสเปก)','OK','NG','ผู้ตรวจสอบ','หมายเหตุ'].map(function(t){ return '<th '+th+'>'+t+'</th>'; }).join('') + '</tr>';
-  if (!rows.length) h += '<tr><td colspan="13" style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;border:1px solid #e2e8f0;">ยังไม่มีบันทึกรับเข้าในช่วงที่เลือก</td></tr>';
+    ['วันที่','ผู้ขาย','รายการวัตถุดิบ','จำนวนรับเข้า<br>(ถัง)','ปริมาณ<br>(ลิตร)','P/O No.','สภาพ<br>บรรจุภัณฑ์','Certificate No.','คุณภาพเคมี<br>(COA ตรงสเปก)','OK','NG','ผู้ตรวจสอบ','หมายเหตุ','ไฟล์ Cert<br>(ตรา QC)','IS<br>มาตรฐาน'].map(function(t){ return '<th '+th+'>'+t+'</th>'; }).join('') + '</tr>';
+  if (!rows.length) h += '<tr><td colspan="15" style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;border:1px solid #e2e8f0;">ยังไม่มีบันทึกรับเข้าในช่วงที่เลือก</td></tr>';
   rows.forEach(function(x){
     var cq = x.coa === null ? '' : x.coa === 'pass' ? '<b style="color:#15803d;">OK</b>' : x.coa === 'fail' ? '<b style="color:#dc2626;">NG</b>' : '—';
     h += '<tr><td '+td+'>'+_pu5FmtD(x.date)+'</td><td '+tdl+'>'+_pu5esc(x.supplier)+'</td><td '+tdl+'>'+_pu5esc(x.item)+'</td><td '+td+'>'+(x.bucket||'')+'</td><td '+td+'>'+Number(x.liter).toLocaleString()+'</td>' +
       '<td '+td+'>'+_pu5esc(x.po)+'</td><td '+td+'>'+(x.pack==='fail'?'<b style="color:#dc2626;">'+_pu5PackTxt(x.pack)+'</b>':_pu5PackTxt(x.pack))+'</td><td '+td+'>'+_pu5esc(x.certNo)+'</td><td '+td+'>'+cq+'</td>' +
       '<td '+td+'>'+(x.result==='pass'?'<b style="color:#15803d;">✓</b>':'')+'</td><td '+td+'>'+(x.result==='fail'?'<b style="color:#dc2626;">✓</b>':'')+'</td>' +
-      '<td '+td+'>'+_pu5esc(x.inspector)+'</td><td '+tdl+'>'+_pu5esc(_pu5Remark(x))+'</td></tr>';
+      '<td '+td+'>'+_pu5esc(x.inspector)+'</td><td '+tdl+'>'+_pu5esc(_pu5Remark(x))+'</td>' +
+      '<td '+td+'>'+_pu5CertBtns(x)+'</td><td '+td+'>'+_pu5IsBtn(x)+'</td></tr>';
   });
   host.innerHTML = h + '</table>';
+}
+function _pu5CertBtns(x){
+  var certs = (x.rec && x.rec.certLinks) || [];
+  if (!certs.length) return '<span style="color:#cbd5e1;">—</span>';
+  var bs = 'background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:6px;padding:2px 7px;font-size:10.5px;cursor:pointer;text-decoration:none;display:inline-block;margin:1px;';
+  return certs.map(function(c, i){
+    var lab = '📄 Cert' + (certs.length > 1 ? ' ' + (i+1) : '');
+    return c.url ? '<a href="'+_pu5esc(c.url)+'" target="_blank" style="'+bs+'">🔗 Cert'+(certs.length>1?' '+(i+1):'')+'</a>'
+      : '<button onclick="viewCertFile(\''+_isJs(c.fileId)+'\',\''+_isJs(c.name||'')+'\',\''+_isJs(x.rec.id)+'\')" style="'+bs+'">'+lab+'</button>';
+  }).join('');
+}
+function _pu5IsBtn(x){
+  var it = chemItems.find(function(c){ return String(c.id) === String(x.itemId); });
+  if (!_isHas(it)) return '<span style="color:#cbd5e1;">—</span>';
+  return '<button onclick="viewIs(\''+_isJs(it.id)+'\')" style="background:#fef9c3;color:#854d0e;border:1px solid #fde68a;border-radius:6px;padding:2px 7px;font-size:10.5px;cursor:pointer;">📋 IS</button>';
 }
 function pu5Csv() {
   var rows = pu5Rows(); if (!rows.length) { alert('ไม่มีข้อมูลในช่วงที่เลือก'); return; }
@@ -1967,7 +2160,7 @@ function showQCDetail(id) {
     html += certs.map(function(c){
       var attr = c.url
         ? 'href="'+c.url+'" target="_blank"'
-        : 'href="javascript:void(0)" onclick="viewCertFile(\''+c.fileId+'\',\''+(c.name||'').replace(/\'/g,"")+'\')"';
+        : 'href="javascript:void(0)" onclick="viewCertFile(\''+c.fileId+'\',\''+(c.name||'').replace(/\'/g,"")+'\',\''+rec.id+'\')"';
       return '<div style="padding:6px 10px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:7px;margin-bottom:5px;">' +
         '<a '+attr+' style="font-size:11.5px;color:var(--blue);text-decoration:none;">'+(c.fileId?'📄':'🔗')+' '+(c.name||'ไฟล์แนบ')+'</a></div>';
     }).join('');
