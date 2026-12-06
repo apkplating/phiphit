@@ -1863,15 +1863,14 @@ function renderPu5Report() {
   var th = 'style="background:#1e3a5f;color:#fff;padding:6px 5px;border:1px solid #cbd5e1;font-size:10px;white-space:nowrap;"';
   var td = 'style="padding:5px;border:1px solid #e2e8f0;text-align:center;font-size:11px;white-space:nowrap;"', tdl = 'style="padding:5px;border:1px solid #e2e8f0;text-align:left;font-size:11px;"';
   var h = '<table style="border-collapse:collapse;min-width:100%;background:#fff;"><tr>' +
-    ['วันที่','ผู้ขาย','รายการวัตถุดิบ','จำนวนรับเข้า<br>(ถัง)','ปริมาณ<br>(ลิตร)','P/O No.','สภาพ<br>บรรจุภัณฑ์','Certificate No.','คุณภาพเคมี<br>(COA ตรงสเปก)','OK','NG','ผู้ตรวจสอบ','หมายเหตุ','ไฟล์ Cert<br>(ตรา QC)','IS<br>มาตรฐาน'].map(function(t){ return '<th '+th+'>'+t+'</th>'; }).join('') + '</tr>';
-  if (!rows.length) h += '<tr><td colspan="15" style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;border:1px solid #e2e8f0;">ยังไม่มีบันทึกรับเข้าในช่วงที่เลือก</td></tr>';
+    ['วันที่','ผู้ขาย','รายการวัตถุดิบ','จำนวนรับเข้า<br>(ถัง)','ปริมาณ<br>(ลิตร)','P/O No.','สภาพ<br>บรรจุภัณฑ์','Certificate No.','คุณภาพเคมี<br>(COA ตรงสเปก)','OK','NG','ผู้ตรวจสอบ','หมายเหตุ'].map(function(t){ return '<th '+th+'>'+t+'</th>'; }).join('') + '</tr>';
+  if (!rows.length) h += '<tr><td colspan="13" style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;border:1px solid #e2e8f0;">ยังไม่มีบันทึกรับเข้าในช่วงที่เลือก</td></tr>';
   rows.forEach(function(x){
     var cq = x.coa === null ? '' : x.coa === 'pass' ? '<b style="color:#15803d;">OK</b>' : x.coa === 'fail' ? '<b style="color:#dc2626;">NG</b>' : '—';
     h += '<tr><td '+td+'>'+_pu5FmtD(x.date)+'</td><td '+tdl+'>'+_pu5esc(x.supplier)+'</td><td '+tdl+'>'+_pu5esc(x.item)+'</td><td '+td+'>'+(x.bucket||'')+'</td><td '+td+'>'+Number(x.liter).toLocaleString()+'</td>' +
-      '<td '+td+'>'+_pu5esc(x.po)+'</td><td '+td+'>'+(x.pack==='fail'?'<b style="color:#dc2626;">'+_pu5PackTxt(x.pack)+'</b>':_pu5PackTxt(x.pack))+'</td><td '+td+'>'+_pu5esc(x.certNo)+'</td><td '+td+'>'+cq+'</td>' +
+      '<td '+td+'>'+_pu5esc(x.po)+'</td><td '+td+'>'+(x.pack==='fail'?'<b style="color:#dc2626;">'+_pu5PackTxt(x.pack)+'</b>':_pu5PackTxt(x.pack))+'</td><td '+td+'>'+(x.certNo?'<div>'+_pu5esc(x.certNo)+'</div>':'')+_pu5CertBtns(x)+'</td><td '+td+'>'+cq+'</td>' +
       '<td '+td+'>'+(x.result==='pass'?'<b style="color:#15803d;">✓</b>':'')+'</td><td '+td+'>'+(x.result==='fail'?'<b style="color:#dc2626;">✓</b>':'')+'</td>' +
-      '<td '+td+'>'+_pu5esc(x.inspector)+'</td><td '+tdl+'>'+_pu5esc(_pu5Remark(x))+'</td>' +
-      '<td '+td+'>'+_pu5CertBtns(x)+'</td><td '+td+'>'+_pu5IsBtn(x)+'</td></tr>';
+      '<td '+td+'>'+_pu5esc(x.inspector)+'</td><td '+tdl+'>'+_pu5esc(_pu5Remark(x))+'</td></tr>';
   });
   host.innerHTML = h + '</table>';
 }
@@ -1884,11 +1883,6 @@ function _pu5CertBtns(x){
     return c.url ? '<a href="'+_pu5esc(c.url)+'" target="_blank" style="'+bs+'">🔗 Cert'+(certs.length>1?' '+(i+1):'')+'</a>'
       : '<button onclick="viewCertFile(\''+_isJs(c.fileId)+'\',\''+_isJs(c.name||'')+'\',\''+_isJs(x.rec.id)+'\')" style="'+bs+'">'+lab+'</button>';
   }).join('');
-}
-function _pu5IsBtn(x){
-  var it = chemItems.find(function(c){ return String(c.id) === String(x.itemId); });
-  if (!_isHas(it)) return '<span style="color:#cbd5e1;">—</span>';
-  return '<button onclick="viewIs(\''+_isJs(it.id)+'\')" style="background:#fef9c3;color:#854d0e;border:1px solid #fde68a;border-radius:6px;padding:2px 7px;font-size:10.5px;cursor:pointer;">📋 IS</button>';
 }
 function pu5Csv() {
   var rows = pu5Rows(); if (!rows.length) { alert('ไม่มีข้อมูลในช่วงที่เลือก'); return; }
