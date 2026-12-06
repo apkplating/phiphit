@@ -205,6 +205,16 @@ tr:hover td{background:var(--steel-3);}
 .kk-ctc th, .kk-ctc td{padding:2px 6px; font-size:10.5px;}
 .kk-ctc tr.tot td{background:#f1f5f9; font-weight:700;}
 .kk-ct td:nth-child(3), .kk-ctc td:last-child{text-align:center;}
+
+.kk-list .r input.kao{flex:0 0 120px; width:120px;}
+.kk-sg{margin-bottom:6px;}
+.kk-sgh{cursor:pointer; font-size:12.5px; font-weight:700; color:var(--navy); padding:5px 4px; border-radius:6px; user-select:none;}
+.kk-sgh:hover{background:#e8eef7;}
+.kk-sgh.top{font-size:14px;}
+.kk-sgh .ar::before{content:'▾'; display:inline-block; width:16px; color:#1d4ed8;}
+.kk-sg.closed > .kk-sgh .ar::before{content:'▸';}
+.kk-sg.closed > .kk-sgb{display:none;}
+.kk-cnt{display:inline-block; background:#e2e8f0; color:#475569; border-radius:99px; padding:0 7px; font-size:10px; font-weight:700; margin-left:3px;}
 </style>
 <script>
 // ══════════════════════════════════════════════════════
@@ -1251,7 +1261,7 @@ function sendFollowUpReminder(id, r, daysSinceCreated){
 /* ══════════════ Kakotora (過去トラ) — รายการปัญหาในอดีต ══════════════ */
 PATHS.kk = DB_URL + '/car/kakotora';
 PATHS.kkkb = DB_URL + '/car/kakotora_kb';
-var KK = { recs:{}, kb:{}, qc:{B1:[],B2:[],R1:[]}, qcErr:[], loaded:false, sym:'', fLine:'', fStatus:'', open:{}, draft:null, kbMode:false };
+var KK = { sugOpen:{all:true,c:true,h:false,a:false,p:false}, recs:{}, kb:{}, qc:{B1:[],B2:[],R1:[]}, qcErr:[], loaded:false, sym:'', fLine:'', fStatus:'', open:{}, draft:null, kbMode:false };
 var KK_DEFAULT_KB = {
   'คราบน้ำ': { causes:['น้ำล้างสุดท้ายสกปรก / ค่าการนำไฟฟ้าสูง','อบ/เป่าแห้งไม่พอ ชิ้นงานค้างน้ำในรู-ซอก','ภาชนะ/บาเรลขังน้ำ'], actions:['เปลี่ยน/ปรับน้ำล้างสุดท้ายตามรอบ','เพิ่มเวลา/อุณหภูมิอบแห้ง','ปรับวิธีเรียงชิ้นงานให้น้ำไหลออก'] },
   'เป็นคราบ': { causes:['ล้างน้ำไม่สะอาดก่อนอบ','น้ำยาเคลือบ/โครเมตตกค้าง'], actions:['เพิ่มขั้นล้างน้ำ / ปรับอัตราไหลน้ำ','ตรวจ conc. และอายุน้ำยา'] },
@@ -1291,14 +1301,25 @@ function kkFetchQc(line){
 }
 function kkLoad(force){
   if (KK.loaded && !force) return Promise.resolve();
-  KK.qcErr = [];
+  KK.qcErr = []; KK.dq = { mis:0, dup:0 };
+  var raw = {};
   var ps = [fbGet(PATHS.kk).then(function(d){ KK.recs = d || {}; }), fbGet(PATHS.kkkb).then(function(d){ KK.kb = d || {}; }).catch(function(){ KK.kb = {}; })];
   kkLines().forEach(function(l){
-    ps.push(kkFetchQc(l).then(function(a){ KK.qc[l] = a; }).catch(function(e){ KK.qc[l] = []; KK.qcErr.push(l); }));
+    ps.push(kkFetchQc(l).then(function(a){ raw[l] = a; }).catch(function(e){ raw[l] = []; KK.qcErr.push(l); }));
   });
-  return Promise.all(ps).then(function(){ KK.loaded = true; });
+  return Promise.all(ps).then(function(){
+    // ไฟล์ QC100% ของ B2/R1 อาจมีสำเนารายการสายอื่นปน → ตัดรายการที่ line ไม่ตรงไฟล์ หรือเลขที่ซ้ำ (B1→B2→R1 สายแรกถือเป็นเจ้าของ เหมือน qc100.html)
+    var seen = {};
+    kkLines().forEach(function(l){
+      KK.qc[l] = (raw[l]||[]).filter(function(r){
+        if (r.line && String(r.line).toUpperCase() !== l){ KK.dq.mis++; return false; }
+        if (r.id){ if (seen[r.id]){ KK.dq.dup++; return false; } seen[r.id] = 1; }
+        return true;
+      });
+    });
+    KK.loaded = true;
+  });
 }
-
 /* ── สถิติ NG ของอาการหนึ่ง ในช่วงวัน/สาย (ถ่วงน้ำหนักด้วยจำนวนตรวจ) ── */
 function kkRows(line, from, to, filterFn){
   var ls = (!line || line==='ALL') ? kkLines() : [line], out = [];
@@ -1369,13 +1390,15 @@ function kkResult(rec){
   var ds = tds.concat(pds).sort();
   if (!ds.length) return { state:'none', txt:'ยังไม่ลงมาตรการ' };
   var first = ds[0], last = pds.length ? pds.slice().sort().pop() : tds.slice().sort().pop(), today = kkToday();
-  var bf = kkStats(rec.symptom, rec.line, kkAddDays(first,-30), kkAddDays(first,-1));
-  var af = kkStats(rec.symptom, rec.line, last, today);
+  var pf = rec.partNo ? function(r){ return String(r.partNo||'').trim()===rec.partNo; } : null;
+  var bf = kkStats(rec.symptom, rec.line, kkAddDays(first,-30), kkAddDays(first,-1), pf);
+  var af = kkStats(rec.symptom, rec.line, last, today, pf);
+  var ex = { bFrom:kkAddDays(first,-30), bTo:kkAddDays(first,-1), aFrom:last, aTo:today, bInsp:bf.insp, bNg:bf.ng, aInsp:af.insp, aNg:af.ng };
   var days = Math.round((new Date(today)-new Date(last))/86400000);
-  if (!bf.insp) return { state:'nodata', txt:'ไม่มีข้อมูลก่อนแก้' };
-  if (days < 7 || !af.insp) return { state:'wait', before:bf.pct, txt:'รอข้อมูลหลังแก้ (ต้องครบ 7 วัน)' };
+  if (!bf.insp) return Object.assign({ state:'nodata', txt:'ไม่มีข้อมูลก่อนแก้' }, ex);
+  if (days < 7 || !af.insp) return Object.assign({ state:'wait', before:bf.pct, txt:'รอข้อมูลหลังแก้ (ต้องครบ 7 วัน)' }, ex);
   var red = bf.pct ? (bf.pct-af.pct)/bf.pct*100 : 0;
-  return { state:'ok', before:bf.pct, after:af.pct, red:red, reached: red >= (rec.reducePct||0), basis: pds.length ? 'perm' : 'temp' };
+  return Object.assign({ state:'ok', before:bf.pct, after:af.pct, red:red, reached: red >= (rec.reducePct||0), basis: pds.length ? 'perm' : 'temp' }, ex);
 }
 function kkResultHtml(res, rec){
   if (res.state!=='ok') return '<span style="color:var(--text-muted);font-size:11px;">'+escapeHtml(res.txt)+'</span>';
@@ -1454,6 +1477,7 @@ function kkRender(){
     + '<div class="field"><label>สถานะ</label><select onchange="kkSetFilter(\'fStatus\',this.value)"><option value="">ทุกสถานะ</option><option value="open"'+(KK.fStatus==='open'?' selected':'')+'>กำลังแก้ไข</option><option value="done"'+(KK.fStatus==='done'?' selected':'')+'>ปิดแล้ว</option></select></div>'
     + '<div style="flex:1"></div><button class="btn btn-ghost btn-sm" onclick="kkRefresh(true)">🔄 โหลดใหม่</button>'
     + (canEdit() ? '<button class="btn btn-primary btn-sm" onclick="kkOpenModal()">＋ เพิ่มปัญหา</button>' : '') + '</div>';
+  if (KK.dq && (KK.dq.mis+KK.dq.dup)) h += '<div class="kk-warn" style="margin-bottom:8px;">ℹ️ พบรายการซ้ำ/ผิดสาย '+(KK.dq.mis+KK.dq.dup).toLocaleString()+' รายการ (สำเนาในไฟล์ QC100% ของสายอื่น) — ตัดออกจากการคำนวณแล้ว</div>';
   if (KK.qcErr.length) h += '<div class="kk-warn" style="margin-bottom:8px;">⚠️ โหลดข้อมูล QC100% ไม่สำเร็จ: '+KK.qcErr.join(', ')+' — เบาะแส/ผลก่อนหลังอาจไม่ครบ</div>';
   var list = Object.keys(KK.recs).map(function(id){ var r = KK.recs[id]; r.id = id; return r; }).filter(function(r){
     return (!sym || r.symptom===sym) && (!KK.fLine || r.line===KK.fLine) && (!KK.fStatus || (r.status||'open')===KK.fStatus);
@@ -1470,7 +1494,7 @@ function kkRender(){
     h += '<div style="overflow-x:auto;"><table class="kk-tbl"><thead><tr><th>อาการ</th><th>สาย</th><th>เบาะแสจากข้อมูล</th><th>เป้าหมายลด NG</th><th>สาเหตุหลัก</th><th>การแก้ไข</th><th>ผลที่ได้</th><th>สถานะ</th></tr></thead><tbody>';
     list.forEach(function(r){
       var res = kkResult(r), rn = kkRepeatNo(r), open = KK.open[r.id], st = (r.status||'open')==='done';
-      h += '<tr class="kk-row'+(open?' open':'')+'" onclick="kkToggle(\''+r.id+'\')"><td><b>'+escapeHtml(r.symptom)+'</b><br><span style="font-size:10.5px;color:var(--text-muted)">เริ่ม '+kkFmtD(r.startDate)+'</span></td>'
+      h += '<tr class="kk-row'+(open?' open':'')+'" onclick="kkToggle(\''+r.id+'\')"><td><b>'+escapeHtml(r.symptom)+'</b>'+(r.partNo?'<br><span class="kk-tag" style="background:#f1f5f9;color:#334155;">'+escapeHtml(r.partNo)+'</span>':'')+'<br><span style="font-size:10.5px;color:var(--text-muted)">เริ่ม '+kkFmtD(r.startDate)+'</span></td>'
         + '<td><span class="kk-tag kk-l-'+r.line+'">'+(r.line==='ALL'?'ทุกสาย':r.line)+'</span>'+(rn?'<br><span class="kk-tag kk-s-rep" style="margin-top:3px;">เกิดซ้ำ ครั้งที่ '+(rn+1)+'</span>':'')+'</td>'
         + '<td>'+kkClueHtml(r.clue||{lines:[],week:[],parts:[]})+'</td>'
         + '<td>'+kkPct(r.baseline||0)+'% → ≤ <b>'+kkPct(r.target||0)+'%</b><br><span style="font-size:11px;color:var(--text-mid)">ลด ≥ '+Math.round(r.reducePct||0)+'%</span></td>'
@@ -1498,11 +1522,12 @@ function kkDetailHtml(r){
   var c = r.clue || {parts:[]};
   var h = '<div class="kk-det-grid" style="grid-template-columns:1fr 1fr;"><div class="kk-box" style="grid-column:1/-1;overflow-x:auto;"><h5>🔎 เบาะแส ณ วันเปิดเรื่อง (ช่วง '+kkFmtD(r.periodFrom)+' – '+kkFmtD(r.periodTo)+')</h5>'+kkClueHtml(c, true)+'</div>'
     + '<div class="kk-box"><h5>สาเหตุ</h5>'+((r.causes||[]).length ? r.causes.map(function(t,i){ return (i+1)+'. '+escapeHtml(t); }).join('<br>') : '—')+'</div>'
-    + '<div class="kk-box"><h5>การแก้ไขชั่วคราว</h5>'+((r.actions||[]).length ? r.actions.map(function(a,i){ return (i+1)+'. '+escapeHtml(a.text)+' <span style="color:var(--text-muted)">('+kkFmtD(a.date)+')</span>'; }).join('<br>') : '—')+'</div></div>'
+    + '<div class="kk-box"><h5>การแก้ไขชั่วคราว</h5>'+((r.actions||[]).length ? r.actions.map(function(a,i){ return (i+1)+'. '+escapeHtml(a.text)+(a.owner?' · '+escapeHtml(a.owner):'')+' <span style="color:var(--text-muted)">('+kkFmtD(a.date)+')</span>'; }).join('<br>') : '—')+'</div></div>'
     + '<div class="kk-box" style="margin-top:10px;"><h5>การแก้ไขถาวร (ISO 9001 ข้อ 10.2)</h5>'+((r.perm||[]).length ? '<table style="font-size:11.5px;"><thead><tr><th>#</th><th>มาตรการ</th><th>ผู้รับผิดชอบ</th><th>กำหนด/ทำเสร็จ</th><th>เอกสารที่แก้</th><th>ทบทวนความเสี่ยง</th><th>ทวนสอบประสิทธิผล</th><th>สถานะ</th></tr></thead><tbody>'+r.perm.map(function(p,i){ var st = kkPermStatus(p);
       return '<tr><td>'+(i+1)+'</td><td>'+escapeHtml(p.text)+'</td><td>'+escapeHtml(p.owner||'—')+'</td><td>'+kkFmtD(p.due)+' / '+kkFmtD(p.done)+'</td><td>'+(p.noDoc?'ไม่ต้องแก้เอกสาร':escapeHtml(p.docCode||'—'))+'</td><td>'+(p.risk?'✓ ทบทวนแล้ว':'—')+'</td><td>'+(p.vDate?kkFmtD(p.vDate)+' · '+escapeHtml(p.vBy||'')+' · '+(p.vResult==='ok'?'มีผล':p.vResult==='no'?'ไม่มีผล':'—'):'—')+'</td><td><span class="kk-ps kk-ps-'+st.k+'">'+st.t+'</span></td></tr>'; }).join('')+'</tbody></table>' : '<span style="color:var(--text-muted)">ยังไม่มีมาตรการถาวร</span>')+'</div>';
-  if (canEdit()) h += '<div style="margin-top:8px;display:flex;gap:6px;"><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();kkOpenModal(null,\''+r.id+'\')">✏️ แก้ไข</button>'
-    + (session.role==='admin' ? '<button class="btn btn-danger btn-sm" onclick="event.stopPropagation();kkDelete(\''+r.id+'\')">ลบ</button>' : '') + '</div>';
+  h += '<div style="margin-top:8px;display:flex;gap:6px;">'
+    + (canEdit() ? '<button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();kkOpenModal(null,\''+r.id+'\')">✏️ แก้ไข</button>' + (session.role==='admin' ? '<button class="btn btn-danger btn-sm" onclick="event.stopPropagation();kkDelete(\''+r.id+'\')">ลบ</button>' : '') : '')
+    + '<button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();kkPrint(\''+r.id+'\')">🖨️ พิมพ์ให้ลูกค้า</button></div>';
   return h;
 }
 function kkDelete(id){
@@ -1524,7 +1549,23 @@ function kkCalc(force){
   var d = KK.draft; if (!d.symptom) { d.clue = null; return; }
   if (KK.keepClue && !force) return;      // แก้ไขเรื่องเดิม: คง snapshot เดิมไว้จนกว่าจะกด "คำนวณใหม่"
   d.clue = kkClue(d.symptom, d.line, d.periodFrom, d.periodTo);
-  d.baseline = d.clue.all.pct;
+  var pf = d.partNo ? function(r){ return String(r.partNo||'').trim()===d.partNo; } : null;
+  d.baseline = pf ? kkStats(d.symptom, d.line, d.periodFrom, d.periodTo, pf).pct : d.clue.all.pct;
+}
+function kkPartInfo(pn){
+  var name = '', cust = {};
+  kkLines().forEach(function(l){ KK.qc[l].forEach(function(r){ if (String(r.partNo||'').trim()!==pn) return; if (!name && r.partName) name = String(r.partName); var c = String(r.customer||'').trim(); if (c) cust[c] = (cust[c]||0)+1; }); });
+  var cs = Object.keys(cust).sort(function(a,b){ return cust[b]-cust[a]; });
+  return { name:name, customer: cs[0]||'' };
+}
+function kkPartOptions(sym, line, from, to){
+  var by = {}; kkRows(line, from, to).forEach(function(o){ var q = kkSymQty(o.r, sym); if (q>0){ var k = String(o.r.partNo||'').trim(); if (!k) return; if (!by[k]) by[k] = { k:k, name:String(o.r.partName||''), ng:0 }; by[k].ng += q; } });
+  return Object.keys(by).map(function(k){ return by[k]; }).sort(function(a,b){ return b.ng-a.ng; });
+}
+function kkPartChange(){
+  kkSync(); var d = KK.draft;
+  if (d.partNo){ var inf = kkPartInfo(d.partNo); d.partName = inf.name; if (!d.customer || d.custAuto){ d.customer = inf.customer; d.custAuto = true; } } else { d.partName = ''; }
+  KK.keepClue = false; kkCalc(true); kkModalRender();
 }
 function kkSync(){
   var d = KK.draft; if (!d) return;
@@ -1536,13 +1577,17 @@ function kkSync(){
   if (g('kmTo')!==null) d.periodTo = g('kmTo');
   if (g('kmTarget')!==null) d.target = parseFloat(g('kmTarget')) || 0;
   if (g('kmStatus')!==null) d.status = g('kmStatus');
+  if (g('kmPart')!==null) { d.partNo = g('kmPart').trim(); d.partName = d.partNo ? (kkPartInfo(d.partNo).name || d.partName || '') : ''; }
+  if (g('kmCust')!==null) { var nc = g('kmCust').trim(); if (nc !== (d.customer||'')) d.custAuto = false; d.customer = nc; }
+  if (g('kmRepNo')!==null) d.reportNo = g('kmRepNo').trim();
   d.causes = Array.prototype.map.call(document.querySelectorAll('#kkModal .kc'), function(e){ return e.value; });
   var q = function(row, c){ var e = row.querySelector('.'+c); return e ? e.value : ''; };
   if ($('kkPermBox')) d.perm = Array.prototype.map.call(document.querySelectorAll('#kkModal .kp'), function(row){
     return { text:q(row,'kpt'), owner:q(row,'kpo'), due:q(row,'kpdue'), done:q(row,'kpdone'), docCode:q(row,'kpdoc'), noDoc:row.querySelector('.kpnd').checked, risk:row.querySelector('.kprisk').checked, vDate:q(row,'kpvd'), vBy:q(row,'kpvb'), vResult:q(row,'kpvr') };
   });
   var at = document.querySelectorAll('#kkModal .kat'), ad = document.querySelectorAll('#kkModal .kad');
-  d.actions = Array.prototype.map.call(at, function(e,i){ return { text:e.value, date: ad[i] ? ad[i].value : '' }; });
+  var ao = document.querySelectorAll('#kkModal .kao');
+  d.actions = Array.prototype.map.call(at, function(e,i){ return { text:e.value, owner: ao[i] ? ao[i].value : '', date: ad[i] ? ad[i].value : '' }; });
 }
 function kkRecalc(){ kkSync(); KK.keepClue = false; kkCalc(true); kkModalRender(); }
 function kkNewPerm(t){ return { text:t||'', owner:'', due:'', done:'', docCode:'', noDoc:false, risk:false, vDate:'', vBy:'', vResult:'' }; }
@@ -1585,7 +1630,9 @@ function kkUse(kind, ti){
   else { if (d.actions.length===1 && !d.actions[0].text) d.actions = [{text:t,date:kkToday()}]; else d.actions.push({text:t,date:kkToday()}); }
   KK.used[kind+ti] = true; kkModalRender();
 }
+function kkSugT(key, node){ KK.sugOpen[key] = !KK.sugOpen[key]; node.classList.toggle('closed'); }
 function kkModalRender(){
+  var ae = document.activeElement; if (ae && ae !== document.body && $('kkModal').contains(ae)) { try { ae.blur(); } catch(e){} }   // ให้ change ที่ค้างอยู่ทำงานก่อน แล้วค่อยวาดใหม่ (กัน re-render ซ้อนตอนกดปุ่ม)
   var d = KK.draft, S = kkSymbols(), c = d.clue;
   KK.sugs = [];
   var sugBtn = function(kind, text){ var i = KK.sugs.length; KK.sugs.push(text); var u = KK.used[kind+i]; return '<button class="kk-use'+(u?' done':'')+'" '+(u?'disabled':'onclick="kkUse(\''+kind+'\','+i+')"')+'>'+(u?'✓ ใส่แล้ว':'➕ ใส่')+'</button>'; };
@@ -1593,6 +1640,10 @@ function kkModalRender(){
   var L = dl + '<div class="row"><div class="field" style="flex:2"><label>อาการ / ปัญหา</label><input id="kmSym" list="kkSymList" type="text" value="'+escapeHtml(d.symptom)+'" placeholder="เลือกหรือพิมพ์ เช่น คราบน้ำ" onchange="kkRecalc()"></div>'
     + '<div class="field"><label>สาย</label><select id="kmLine" onchange="kkRecalc()">'+['B1','B2','R1','ALL'].map(function(l){ return '<option value="'+l+'"'+(d.line===l?' selected':'')+'>'+(l==='ALL'?'ทุกสาย':l)+'</option>'; }).join('')+'</select></div>'
     + '<div class="field"><label>วันที่เริ่มเรื่อง</label><input id="kmStart" type="date" value="'+(d.startDate||'')+'"></div></div>'
+    + '<div class="row"><div class="field" style="flex:1.2"><label>รหัสชิ้นงาน <span style="font-weight:400;color:var(--text-muted)">(ถ้าเป็นปัญหาเฉพาะรหัส)</span></label><input id="kmPart" list="kkPartList" type="text" value="'+escapeHtml(d.partNo||'')+'" placeholder="เลือกจากรายการที่มี NG อาการนี้" onchange="kkPartChange()"><datalist id="kkPartList">'+(d.symptom ? kkPartOptions(d.symptom, d.line, d.periodFrom, d.periodTo).map(function(x){ return '<option value="'+escapeHtml(x.k)+'" label="'+escapeHtml((x.name?x.name+' · ':'')+'NG '+kkN(x.ng))+'">'; }).join('') : '')+'</datalist></div>'
+    + '<div class="field" style="flex:1"><label>ชื่อชิ้นงาน <span class="kk-auto">auto</span></label><input type="text" value="'+escapeHtml(d.partName||'')+'" disabled></div>'
+    + '<div class="field" style="flex:1"><label>ลูกค้า</label><input id="kmCust" type="text" value="'+escapeHtml(d.customer||'')+'" placeholder="ดึงจากรหัสชิ้นงานอัตโนมัติ"></div>'
+    + '<div class="field" style="flex:1"><label>เลขที่รายงาน (ถ้ามี)</label><input id="kmRepNo" type="text" value="'+escapeHtml(d.reportNo||'')+'"></div></div>'
     + '<div class="kk-h4">🔎 เบาะแสจากข้อมูล NG <span class="kk-auto">อัตโนมัติ</span></div>'
     + '<div class="row" style="align-items:flex-end;"><div class="field"><label>ช่วงข้อมูล จาก</label><input id="kmFrom" type="date" value="'+(d.periodFrom||'')+'" onchange="kkRecalc()"></div><div class="field"><label>ถึง</label><input id="kmTo" type="date" value="'+(d.periodTo||'')+'" onchange="kkRecalc()"></div></div>'
     + '<div class="kk-cl2">'+(c ? kkClueHtml(c, true) : '<span style="color:var(--text-muted);font-size:11.5px;">เลือกอาการเพื่อดูเบาะแส</span>')+'</div>'
@@ -1600,27 +1651,29 @@ function kkModalRender(){
     + '<div class="field"><label>เป้า % NG (≤)</label><input id="kmTarget" type="number" step="0.01" min="0" value="'+(d.target||'')+'" oninput="kkTgtUpd()"></div>'
     + '<div class="field"><label>ต้องลดอย่างน้อย <span class="kk-auto">auto</span></label><input id="kmRed" type="text" value="'+kkRedTxt(d)+'" disabled></div></div>'
     + '<div class="kk-h4">สาเหตุ</div><div class="kk-list">'+d.causes.map(function(t,i){ return '<div class="r"><span class="n">'+(i+1)+'</span><input type="text" class="kc" value="'+escapeHtml(t)+'" placeholder="สาเหตุ…"><button class="kk-x" onclick="kkDelRow(\'c\','+i+')">✕</button></div>'; }).join('')+'</div><span class="kk-add" onclick="kkAddRow(\'c\')">＋ เพิ่มสาเหตุ</span>'
-    + '<div class="kk-h4">การแก้ไขชั่วคราว <span style="font-weight:400;color:var(--text-mid);font-size:11px;">(กันของเสียระหว่างรอแก้ต้นเหตุ)</span></div><div class="kk-list">'+d.actions.map(function(a,i){ return '<div class="r"><span class="n">'+(i+1)+'</span><input type="text" class="kat" value="'+escapeHtml(a.text)+'" placeholder="มาตรการ…"><input type="date" class="kad" value="'+(a.date||'')+'"><button class="kk-x" onclick="kkDelRow(\'a\','+i+')">✕</button></div>'; }).join('')+'</div><span class="kk-add" onclick="kkAddRow(\'a\')">＋ เพิ่มมาตรการ</span>'
+    + '<div class="kk-h4">การแก้ไขชั่วคราว <span style="font-weight:400;color:var(--text-mid);font-size:11px;">(กันของเสียระหว่างรอแก้ต้นเหตุ)</span></div><div class="kk-list">'+d.actions.map(function(a,i){ return '<div class="r"><span class="n">'+(i+1)+'</span><input type="text" class="kat" value="'+escapeHtml(a.text)+'" placeholder="มาตรการ…"><input type="text" class="kao" value="'+escapeHtml(a.owner||'')+'" placeholder="ผู้รับผิดชอบ"><input type="date" class="kad" value="'+(a.date||'')+'"><button class="kk-x" onclick="kkDelRow(\'a\','+i+')">✕</button></div>'; }).join('')+'</div><span class="kk-add" onclick="kkAddRow(\'a\')">＋ เพิ่มมาตรการ</span>'
     + kkPermHtml(d)
     + '<div class="row" style="margin-top:8px;"><div class="field" style="max-width:200px"><label>สถานะ</label><select id="kmStatus"><option value="open"'+(d.status!=='done'?' selected':'')+'>กำลังแก้ไข</option><option value="done"'+(d.status==='done'?' selected':'')+'>ปิดแล้ว</option></select></div></div>';
   var R;
   if (KK.kbMode) R = kkKbHtml(d);
   else {
-    var sg = kkSuggest(), kb = kkKbOf(d.symptom), past = kkPastActions();
-    R = '<div style="font-weight:700;color:var(--navy);margin-bottom:6px;">💡 ข้อเสนอแนะ</div>';
-    R += '<div class="kk-h4" style="margin-top:4px;">สาเหตุที่น่าจะเป็น</div>';
-    var any = false;
-    sg.causes.forEach(function(x){ any = true; R += '<div class="kk-it"><div><span class="kk-src h">'+x.why+'</span><b>'+escapeHtml(x.t)+'</b></div>'+sugBtn('c', x.t)+'</div>'; });
-    kb.causes.forEach(function(t){ any = true; R += '<div class="kk-it"><div><span class="kk-src k">ฐานความรู้</span><b>'+escapeHtml(t)+'</b></div>'+sugBtn('c', t)+'</div>'; });
-    if (!any) R += '<div style="font-size:11.5px;color:var(--text-muted)">ยังไม่มีข้อเสนอ</div>';
-    R += '<div class="kk-h4">มาตรการที่เคยใช้ (ชั่วคราว/ถาวร)</div>';
-    past.forEach(function(x){ R += '<div class="kk-it"><div><span class="kk-src h">เรื่องในอดีต ('+escapeHtml(x.src==='ALL'?'ทุกสาย':x.src)+')</span><b>'+escapeHtml(x.t)+'</b>'+(x.kind==='p'?'<small><b style="color:#166534">ถาวร</b>'+(x.ver?' · ทวนสอบแล้วว่ามีผล':' · ยังไม่ทวนสอบ')+'</small>':'<small><b style="color:#92400e">ชั่วคราว</b></small>')+(x.red!=null?'<small>ผลที่เคยได้: '+(x.red>=0?'ลด ':'เพิ่ม ')+Math.abs(Math.round(x.red))+'%</small>':'<small>ยังไม่มีผลวัด</small>')+'</div>'+sugBtn(x.kind, x.t)+'</div>'; });
-    R += '<div class="kk-h4">แก้ชั่วคราวที่น่าลอง</div>';
-    kb.actions.forEach(function(t){ R += '<div class="kk-it"><div><span class="kk-src k">ฐานความรู้</span><b>'+escapeHtml(t)+'</b></div>'+sugBtn('a', t)+'</div>'; });
-    R += '<div class="kk-h4">แก้ถาวรที่น่าลอง</div>';
-    kb.perm.forEach(function(t){ R += '<div class="kk-it"><div><span class="kk-src k">ฐานความรู้</span><b>'+escapeHtml(t)+'</b></div>'+sugBtn('p', t)+'</div>'; });
-    R += '<div class="kk-warn">⚠️ ข้อเสนอเป็นเพียงตัวช่วยคิด ต้องยืนยันสาเหตุจริงที่หน้างานก่อนลงมาตรการ</div>'
+    var sg = kkSuggest(), kb = kkKbOf(d.symptom), past = kkPastActions(), op = KK.sugOpen;
+    var grp = function(key, title, n, body){ return '<div class="kk-sg'+(op[key]?'':' closed')+'"><div class="kk-sgh" onclick="kkSugT(\''+key+'\',this.parentNode)"><span class="ar"></span>'+title+' <span class="kk-cnt">'+n+'</span></div><div class="kk-sgb">'+body+'</div></div>'; };
+    var item = function(src, cls, text, sub, btn){ return '<div class="kk-it"><div><span class="kk-src '+cls+'">'+src+'</span><b>'+escapeHtml(text)+'</b>'+(sub||'')+'</div>'+btn+'</div>'; };
+    var bc = '', n = 0;
+    sg.causes.forEach(function(x){ n++; bc += item(x.why, 'h', x.t, '', sugBtn('c', x.t)); });
+    kb.causes.forEach(function(t){ n++; bc += item('ฐานความรู้', 'k', t, '', sugBtn('c', t)); });
+    if (!n) bc = '<div style="font-size:11.5px;color:var(--text-muted)">ยังไม่มีข้อเสนอ</div>';
+    var bh = '';
+    past.forEach(function(x){ bh += item('เรื่องในอดีต ('+escapeHtml(x.src==='ALL'?'ทุกสาย':x.src)+')', 'h', x.t, (x.kind==='p'?'<small><b style="color:#166534">ถาวร</b>'+(x.ver?' · ทวนสอบแล้วว่ามีผล':' · ยังไม่ทวนสอบ')+'</small>':'<small><b style="color:#92400e">ชั่วคราว</b></small>')+(x.red!=null?'<small>ผลที่เคยได้: '+(x.red>=0?'ลด ':'เพิ่ม ')+Math.abs(Math.round(x.red))+'%</small>':'<small>ยังไม่มีผลวัด</small>'), sugBtn(x.kind, x.t)); });
+    if (!past.length) bh = '<div style="font-size:11.5px;color:var(--text-muted)">ยังไม่มีเรื่องในอดีตของอาการนี้</div>';
+    var ba = '', bp = '';
+    kb.actions.forEach(function(t){ ba += item('ฐานความรู้', 'k', t, '', sugBtn('a', t)); });
+    kb.perm.forEach(function(t){ bp += item('ฐานความรู้', 'k', t, '', sugBtn('p', t)); });
+    var inner = grp('c','สาเหตุที่น่าจะเป็น', n, bc) + grp('h','มาตรการที่เคยใช้ (ชั่วคราว/ถาวร)', past.length, bh) + grp('a','แก้ชั่วคราวที่น่าลอง', kb.actions.length, ba) + grp('p','แก้ถาวรที่น่าลอง', kb.perm.length, bp)
+      + '<div class="kk-warn">⚠️ ข้อเสนอเป็นเพียงตัวช่วยคิด ต้องยืนยันสาเหตุจริงที่หน้างานก่อนลงมาตรการ</div>'
       + (session.role==='admin' && d.symptom ? '<div style="margin-top:8px;"><button class="btn btn-ghost btn-sm" onclick="kkKbToggle(true)">✏️ แก้ฐานความรู้ของ “'+escapeHtml(d.symptom)+'”</button></div>' : '');
+    R = '<div class="kk-sg top'+(op.all?'':' closed')+'"><div class="kk-sgh top" onclick="kkSugT(\'all\',this.parentNode)"><span class="ar"></span>💡 ข้อเสนอแนะ</div><div class="kk-sgb">'+inner+'</div></div>';
   }
   $('kkModal').innerHTML = '<div class="kk-m"><div class="kk-mh"><span>'+(d.id?'แก้ไขเรื่อง Kakotora':'＋ เพิ่มปัญหา (Kakotora)')+'</span><button class="kk-x" style="color:#fff" onclick="kkCloseModal()">✕</button></div><div class="kk-body"><div class="kk-L">'+L+'</div><div class="kk-R">'+R+'</div></div>'
     + '<div class="kk-mf"><span style="font-size:11px;color:var(--text-mid)">บันทึกเก็บเฉพาะสรุปเบาะแส + รายการสาเหตุ/มาตรการ — ข้อมูลดิบรายวันไม่ถูกคัดลอก</span><span><button class="btn btn-ghost btn-sm" onclick="kkCloseModal()">ยกเลิก</button> '+(d.id?'<button class="btn btn-ghost btn-sm" onclick="kkRecalc()">คำนวณเบาะแสใหม่</button> ':'')+'<button class="btn btn-primary btn-sm" onclick="kkSave()">บันทึก</button></span></div></div>';
@@ -1681,16 +1734,78 @@ function kkSave(){
     if (bad.length){ alert('ปิดเรื่องไม่ได้ — มาตรการถาวรยังไม่ครบตาม ISO\n\n'+bad.join('\n')+'\n\nกรอกให้ครบ หรือเปลี่ยนสถานะเป็น "กำลังแก้ไข"'); return; }
   }
   var rec = {
-    symptom:d.symptom, line:d.line, startDate:d.startDate, periodFrom:d.periodFrom, periodTo:d.periodTo, clue:d.clue || null,
+    symptom:d.symptom, line:d.line, partNo:d.partNo||'', partName:d.partName||'', customer:d.customer||'', reportNo:d.reportNo||'', startDate:d.startDate, periodFrom:d.periodFrom, periodTo:d.periodTo, clue:d.clue || null,
     baseline: Math.round((d.baseline||0)*100)/100, target:d.target, reducePct: d.baseline>0 ? Math.max(0, Math.round((d.baseline-d.target)/d.baseline*1000)/10) : 0,
     causes: d.causes.map(function(s){ return s.trim(); }).filter(Boolean),
-    actions: d.actions.filter(function(a){ return a.text.trim(); }).map(function(a){ return { text:a.text.trim(), date:a.date||'' }; }),
+    actions: d.actions.filter(function(a){ return a.text.trim(); }).map(function(a){ return { text:a.text.trim(), owner:(a.owner||'').trim(), date:a.date||'' }; }),
     perm: (d.perm||[]).filter(function(p){ return p.text.trim(); }).map(function(p){ return { text:p.text.trim(), owner:(p.owner||'').trim(), due:p.due||'', done:p.done||'', docCode:(p.docCode||'').trim(), noDoc:!!p.noDoc, risk:!!p.risk, vDate:p.vDate||'', vBy:(p.vBy||'').trim(), vResult:p.vResult||'' }; }),
     status: d.status||'open', updatedAt:new Date().toISOString(), updatedBy: session.user.name||session.pin
   };
   var id = d.id || ('K'+Date.now());
   if (d.id){ var old = KK.recs[d.id] || {}; rec.createdAt = old.createdAt; rec.createdBy = old.createdBy; } else { rec.createdAt = rec.updatedAt; rec.createdBy = rec.updatedBy; }
   fbPut(PATHS.kk+'/'+id, rec).then(function(r){ if (!r.ok) throw 0; KK.recs[id] = rec; KK.sym = rec.symptom; kkCloseModal(); toast('บันทึกแล้ว'); kkRender(); }).catch(function(){ toast('บันทึกไม่สำเร็จ — ลองใหม่'); });
+}
+
+/* ── พิมพ์รายงานให้ลูกค้า (ฉบับลูกค้า: ไม่แสดงข้อมูลภายใน เช่น เปรียบเทียบรายสายผลิต/ชื่อผู้ตรวจ) ── */
+function kkPrint(id){
+  var r = KK.recs[id]; if (!r) return;
+  var res = kkResult(r), E = escapeHtml, D = kkFmtD, today = kkToday();
+  var perm = (r.perm||[]).filter(function(p){ return p.text; }), acts = (r.actions||[]).filter(function(a){ return a.text; });
+  var mx = function(arr){ arr = arr.filter(Boolean).sort(); return arr.length ? arr[arr.length-1] : ''; };
+  var permDone = mx(perm.map(function(p){ return p.done; })), vDate = mx(perm.map(function(p){ return p.vDate; }));
+  var allOk = perm.length>0 && perm.every(function(p){ return p.vResult==='ok'; }), anyNo = perm.some(function(p){ return p.vResult==='no'; });
+  var closedOk = (r.status==='done') && allOk;
+  var proc = r.line==='R1' ? 'ชุบสังกะสี (Rack)' : (r.line==='ALL' ? 'ชุบสังกะสี' : 'ชุบสังกะสี (Barrel)');
+  var T = function(h){ return '<table>'+h+'</table>'; };
+  var pc = function(v){ return kkPct(v)+'%'; };
+  var b = '', ok = res.state==='ok';
+  b += '<div class="hd"><img src="logo.png" onerror="this.style.display=\'none\'"><div class="co"><b>APK Plating Service Co., Ltd.</b><div>บริษัท เอพีเค เพลทติ้ง เซอร์วิส จำกัด · งานชุบสังกะสี</div></div>'
+    + '<div class="dn"><div>เลขที่รายงาน: <b>'+E(r.reportNo||'—')+'</b></div><div>วันที่ออก: <b>'+D(today)+'</b></div></div></div>'
+    + '<h1>รายงานการแก้ไขและป้องกันปัญหาคุณภาพ</h1><div class="sub">Quality Problem Corrective &amp; Preventive Action Report</div>'
+    + (closedOk ? '<div class="stamp">ปิดเรื่อง · มีผล</div>' : '')
+    + T('<tr><td class="k">ลูกค้า</td><td>'+E(r.customer||'—')+'</td><td class="k">รหัสชิ้นงาน</td><td>'+E(r.partNo||'—')+'</td></tr>'
+      + '<tr><td class="k">ชื่อชิ้นงาน</td><td>'+E(r.partName||'—')+'</td><td class="k">กระบวนการ</td><td>'+proc+'</td></tr>'
+      + '<tr><td class="k">ปัญหาที่พบ</td><td><b>'+E(r.symptom)+'</b></td><td class="k">วันที่พบปัญหา</td><td>'+D(r.startDate)+'</td></tr>'
+      + '<tr><td class="k">แก้ไขถาวรแล้วเสร็จ</td><td>'+D(permDone)+'</td><td class="k">วันที่ทวนสอบผล</td><td>'+D(vDate)+'</td></tr>');
+  b += '<div class="sec">1. สรุปข้อมูลปัญหาและผลการแก้ไข (จากบันทึกตรวจสอบ QC 100%)</div>';
+  var hasB = res.bInsp != null, hasA = ok;
+  b += T('<tr><th style="width:30%">ช่วงข้อมูล</th><th>ตรวจสอบ (ชิ้น)</th><th>NG '+E(r.symptom)+' (ชิ้น)</th><th>% NG</th></tr>'
+    + (hasB ? '<tr><td>ก่อนแก้ไข · '+D(res.bFrom)+' – '+D(res.bTo)+'</td><td align="right">'+kkN(res.bInsp)+'</td><td align="right" class="bad">'+kkN(res.bNg)+'</td><td align="right" class="bad">'+pc(res.bInsp ? res.bNg/res.bInsp*100 : 0)+'</td></tr>' : '<tr><td colspan="4" align="center">ยังไม่มีข้อมูลก่อนแก้ไข</td></tr>')
+    + (hasA ? '<tr><td>หลังแก้ไข · '+D(res.aFrom)+' – '+D(res.aTo)+'</td><td align="right">'+kkN(res.aInsp)+'</td><td align="right" class="ok">'+kkN(res.aNg)+'</td><td align="right" class="ok">'+pc(res.after)+'</td></tr>' : '<tr><td>หลังแก้ไข</td><td colspan="3" align="center">'+E(res.txt||'รอข้อมูล')+'</td></tr>')
+    + '<tr><td class="k">เป้าหมาย</td><td colspan="3">% NG '+E(r.symptom)+' ≤ '+pc(r.target||0)+(hasA ? ' &nbsp;·&nbsp; '+(res.after <= (r.target||0) ? '<b class="ok">บรรลุเป้าหมาย</b>' : '<b class="bad">ยังไม่บรรลุเป้าหมาย</b>') : '')+'</td></tr>');
+  if (hasB && hasA){
+    var m = Math.max(res.before, res.after, 0.01);
+    b += '<svg viewBox="0 0 560 84" width="100%" style="margin-top:6px;border:1px solid #cbd5e1"><text x="8" y="14" font-size="10" fill="#334155">% NG '+E(r.symptom)+' ก่อน – หลังแก้ไข</text>'
+      + '<text x="8" y="38" font-size="10" fill="#334155">ก่อนแก้ไข</text><rect x="80" y="28" width="'+Math.max(2,Math.round(res.before/m*390))+'" height="14" fill="#dc2626"/><text x="'+(86+Math.max(2,Math.round(res.before/m*390)))+'" y="39" font-size="10" font-weight="700" fill="#dc2626">'+pc(res.before)+'</text>'
+      + '<text x="8" y="64" font-size="10" fill="#334155">หลังแก้ไข</text><rect x="80" y="54" width="'+Math.max(2,Math.round(res.after/m*390))+'" height="14" fill="#16a34a"/><text x="'+(86+Math.max(2,Math.round(res.after/m*390)))+'" y="65" font-size="10" font-weight="700" fill="#16a34a">'+pc(res.after)+'</text></svg>';
+  }
+  b += '<div class="sec">2. สาเหตุของปัญหา</div>'+T('<tr><td>'+((r.causes||[]).length ? '<ol>'+r.causes.map(function(c){ return '<li>'+E(c)+'</li>'; }).join('')+'</ol>' : '—')+'</td></tr>');
+  b += '<div class="sec">3. การแก้ไขชั่วคราว (ควบคุมของเสียระหว่างรอแก้ต้นเหตุ)</div>'
+    + T('<tr><th style="width:6%">#</th><th>มาตรการ</th><th style="width:20%">ผู้รับผิดชอบ</th><th style="width:15%">วันที่เริ่ม</th></tr>'
+      + (acts.length ? acts.map(function(a,i){ return '<tr><td align="center">'+(i+1)+'</td><td>'+E(a.text)+'</td><td>'+E(a.owner||'—')+'</td><td align="center">'+D(a.date)+'</td></tr>'; }).join('') : '<tr><td colspan="4" align="center">—</td></tr>'));
+  b += '<div class="sec">4. การแก้ไขถาวร (แก้ที่ต้นเหตุ)</div>'
+    + T('<tr><th style="width:5%">#</th><th>มาตรการ</th><th style="width:15%">ผู้รับผิดชอบ</th><th style="width:12%">แล้วเสร็จ</th><th style="width:24%">เอกสารที่แก้ไข</th><th style="width:11%">ทบทวนความเสี่ยง</th></tr>'
+      + (perm.length ? perm.map(function(p,i){ return '<tr><td align="center">'+(i+1)+'</td><td>'+E(p.text)+'</td><td>'+E(p.owner||'—')+'</td><td align="center">'+D(p.done)+'</td><td>'+(p.noDoc?'ไม่ต้องแก้ไขเอกสาร':E(p.docCode||'—'))+'</td><td align="center">'+(p.risk?'✓':'—')+'</td></tr>'; }).join('') : '<tr><td colspan="6" align="center">ยังไม่มีมาตรการถาวร</td></tr>'));
+  var vers = {}; perm.forEach(function(p){ if (p.vBy) vers[p.vBy] = 1; });
+  b += '<div class="sec">5. การทวนสอบประสิทธิผล (ISO 9001:2015 ข้อ 10.2)</div>'
+    + T('<tr><td class="k">ผลการทวนสอบ</td><td>'+(perm.length ? (allOk ? '<b class="ok">มีผล</b>' : (anyNo ? '<b class="bad">ไม่มีผล</b>' : '<b>อยู่ระหว่างทวนสอบ</b>')) : '—')+(ok ? ' — หลังแก้ไข NG '+E(r.symptom)+' '+kkN(res.aNg)+' ชิ้น จากการตรวจ '+kkN(res.aInsp)+' ชิ้น ('+D(res.aFrom)+' – '+D(res.aTo)+')' : '')+'</td></tr>'
+      + '<tr><td class="k">ผู้ทวนสอบ / วันที่</td><td>'+(Object.keys(vers).map(E).join(', ')||'—')+' · '+D(vDate)+'</td></tr>');
+  b += '<div class="sig"><div>จัดทำโดย<span>ผู้รับผิดชอบเรื่อง · วันที่ ____/____/____</span></div><div>ทวนสอบโดย<span>QMR · วันที่ ____/____/____</span></div><div>อนุมัติโดย<span>ผู้บริหาร · วันที่ ____/____/____</span></div></div>'
+    + '<div class="ft"><span>เอกสารฉบับนี้สร้างจากระบบ APK Plating</span><span>หน้า 1/1</span></div>';
+  var css = '@page{size:A4;margin:0}*{box-sizing:border-box;margin:0;padding:0}body{font-family:"IBM Plex Sans Thai","Sarabun","Tahoma",sans-serif;color:#111;font-size:10.5px;line-height:1.5}'
+    + '.pg{width:210mm;min-height:297mm;padding:11mm 12mm 16mm;position:relative}.hd{display:flex;align-items:center;gap:12px;border-bottom:3px solid #0f2044;padding-bottom:8px}.hd img{height:58px}.hd .co{flex:1}.co b{font-size:14px;color:#0f2044}.co div{font-size:9.5px;color:#475569}'
+    + '.dn{border:1.5px solid #0f2044;border-radius:6px;font-size:9.5px}.dn div{padding:2px 9px}.dn div+div{border-top:1px solid #cbd5e1}h1{text-align:center;font-size:16px;margin:10px 0 2px;color:#0f2044}.sub{text-align:center;font-size:10px;color:#475569;margin-bottom:8px}'
+    + 'table{width:100%;border-collapse:collapse}td,th{border:1px solid #94a3b8;padding:4px 7px;vertical-align:top;font-size:10px}th{background:#1e3a5f;color:#fff;font-weight:600;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}.k{background:#f1f5f9;font-weight:700;width:17%;color:#1e293b;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+    + '.sec{background:#0f2044;color:#fff;font-weight:700;font-size:11px;padding:3px 8px;margin:9px 0 0;-webkit-print-color-adjust:exact;print-color-adjust:exact}ol{padding-left:16px}.ok{color:#15803d;font-weight:700}.bad{color:#b91c1c;font-weight:700}'
+    + '.sig{display:flex;gap:8px;margin-top:10px}.sig div{flex:1;border:1px solid #94a3b8;height:62px;text-align:center;font-size:9.5px;padding-top:3px;color:#334155;position:relative}.sig div span{position:absolute;bottom:3px;left:0;right:0;font-size:9px;color:#64748b}'
+    + '.ft{position:absolute;left:12mm;right:12mm;bottom:8mm;font-size:8.5px;color:#64748b;border-top:1px solid #cbd5e1;padding-top:3px;display:flex;justify-content:space-between}'
+    + '.stamp{position:absolute;right:16mm;top:44mm;border:3px solid #15803d;color:#15803d;font-weight:800;font-size:15px;padding:2px 12px;border-radius:6px;transform:rotate(-8deg);opacity:.85;background:rgba(255,255,255,.7)}';
+  var w = window.open('', '_blank');
+  if (!w){ toast('เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — อนุญาต pop-up แล้วลองใหม่'); return; }
+  w.document.open();
+  w.document.write('<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><base href="'+location.href.replace(/[^\/]*$/, '')+'"><title>รายงานแก้ไขปัญหา '+E(r.symptom)+(r.partNo?' '+E(r.partNo):'')+'</title><style>'+css+'</style></head><body><div class="pg">'+b+'</div></body></html>');
+  w.document.close();
+  w.onload = function(){ setTimeout(function(){ w.focus(); w.print(); }, 400); };
 }
 
 /* ══════════════ wiring หลัก ══════════════ */
