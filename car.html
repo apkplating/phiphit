@@ -180,6 +180,31 @@ tr:hover td{background:var(--steel-3);}
 .kk-src{display:inline-block; border-radius:99px; padding:0 7px; font-size:10px; font-weight:700; margin-right:3px;}
 .kk-src.h{background:#dcfce7;color:#166534}.kk-src.k{background:#e0e7ff;color:#3730a3}
 .kk-warn{font-size:10.5px; color:#92400e; background:#fffbeb; border:1px dashed #f59e0b; border-radius:6px; padding:4px 8px; margin-top:6px;}
+
+.kp{border:1px solid var(--border); border-radius:10px; padding:8px 10px; margin-bottom:8px; background:#f8fafc;}
+.kp-h{display:flex; gap:6px; align-items:center; margin-bottom:6px;}
+.kp-h .n{width:20px; height:20px; border-radius:50%; background:#166534; color:#fff; font-size:11px; display:flex; align-items:center; justify-content:center; flex:0 0 20px;}
+.kp-h .kpt{flex:1; border:1px solid var(--border); border-radius:8px; padding:6px 9px; font-family:inherit; font-size:12.5px;}
+.kp-g{display:grid; grid-template-columns:repeat(3,1fr); gap:6px 10px;}
+.kp-g label{font-size:10.5px; color:var(--text-mid); font-weight:600; display:block;}
+.kp-g input[type=text], .kp-g select{width:100%; border:1px solid var(--border); border-radius:7px; padding:5px 7px; font-family:inherit; font-size:12px; background:#fff; margin-top:2px;}
+.kp-g .dmy-wrap{display:block!important;}
+.kp-c{display:block; font-weight:400; margin-top:6px; font-size:11.5px;}
+.kp-hint{font-size:10.5px; color:var(--text-mid); margin-top:6px;}
+.kk-ps{display:inline-block; border-radius:99px; padding:0 8px; font-size:10px; font-weight:700; white-space:nowrap;}
+.kk-ps-ok{background:#dcfce7;color:#166534}.kk-ps-wait{background:#fef3c7;color:#92400e}.kk-ps-bad{background:#fee2e2;color:#991b1b}.kk-ps-todo{background:#e2e8f0;color:#475569}
+@media(max-width:700px){ .kp-g{grid-template-columns:1fr 1fr;} }
+
+.kk-cl2{border:1px solid var(--border); border-radius:10px; padding:8px; background:#f8fafc; overflow-x:auto;}
+.kk-ct{border-collapse:collapse; width:100%; font-size:11.5px; background:#fff;}
+.kk-ct th, .kk-ct td{border:1px solid var(--border); padding:4px 7px; text-align:center; text-transform:none; letter-spacing:0; font-size:11.5px; color:var(--text); background:#fff; white-space:nowrap;}
+.kk-ct thead th{background:#1e3a5f; color:#fff;}
+.kk-ct th.rl{text-align:left; background:#f1f5f9; color:var(--text-mid); font-weight:600;}
+.kk-ct td.tot{background:#f1f5f9; font-weight:600;}
+.kk-ct .hi{color:var(--red); font-weight:700;}
+.kk-ctc th, .kk-ctc td{padding:2px 6px; font-size:10.5px;}
+.kk-ctc tr.tot td{background:#f1f5f9; font-weight:700;}
+.kk-ct td:nth-child(3), .kk-ctc td:last-child{text-align:center;}
 </style>
 <script>
 // ══════════════════════════════════════════════════════
@@ -1238,6 +1263,16 @@ var KK_DEFAULT_KB = {
 };
 var KK_GENERIC = { causes:['วิธีการทำงาน/ขั้นตอนไม่เป็นมาตรฐาน','สภาพน้ำยา/อุปกรณ์เปลี่ยนไป'], actions:['ทบทวนและกำหนดวิธีมาตรฐาน','เพิ่มจุดตรวจระหว่างกระบวนการ'] };
 
+var KK_DEFAULT_PERM = {
+  'คราบน้ำ':['กำหนดรอบเปลี่ยนน้ำล้างสุดท้ายตามค่าการนำไฟฟ้า (ระบุใน WI)','กำหนดเวลา/อุณหภูมิอบแห้งมาตรฐานต่อรหัสชิ้นงาน'],
+  'เป็นคราบ':['กำหนดอัตราไหลน้ำล้างและรอบตรวจสอบ'],
+  'ชุบไม่ติด':['กำหนดรอบวิเคราะห์ conc. ขั้นล้างไขมัน/กัดกรดและเกณฑ์การเติม'],
+  'เป็นรอย':['กำหนด %fill สูงสุดต่อรหัสชิ้นงานในเอกสาร','จัดทำภาชนะ/แผ่นรองมาตรฐานสำหรับงานที่เป็นรอยง่าย'],
+  'ชิ้นงานพอง':['กำหนดเวลาอบไล่ไฮโดรเจนมาตรฐานหลังชุบ'],
+  'เฉดสีไม่ตรง':['กำหนดช่วงควบคุม pH/เวลาจุ่มโครเมตใน WI และตรวจตามรอบ'],
+  'คราบเหลือง':['กำหนดเวลาจุ่มและรอบเปลี่ยนน้ำยาโครเมต']
+};
+var KK_GENERIC_PERM = ['ปรับปรุง/จัดทำ WI ให้ครอบคลุมต้นเหตุ','กำหนดแผนตรวจสอบ/ควบคุมประจำในกระบวนการ'];
 function kkKey(s){ return String(s||'').replace(/[.$#\[\]\/]/g,'_'); }
 function kkIso(d){ return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate()); }
 function kkAddDays(iso,n){ var d=new Date(iso+'T00:00:00'); d.setDate(d.getDate()+n); return kkIso(d); }
@@ -1290,30 +1325,57 @@ function kkPareto(from, to, line){
   list.forEach(function(x,i){ x.rank=i+1; x.share = tot ? x.qty/tot*100 : 0; });
   return { list:list, total:tot };
 }
+var KK_TH_M = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+function kkClueOf(sym, l, from, to){
+  var insp=0, ng=0, dN={}, dI={}, wi=0, wn=0, ei=0, en=0, parts={};
+  kkRows(l, from, to).forEach(function(o){
+    var r=o.r, q=kkSymQty(r,sym), i=Number(r.qtyInspect||0), dow=new Date(r.date+'T00:00:00').getDay();
+    insp+=i; ng+=q; dI[r.date]=1; if (q>0) dN[r.date]=1;
+    if (dow>=1 && dow<=4){ wi+=i; wn+=q; } else if (dow===5 || dow===6){ ei+=i; en+=q; }
+    var pk = String(r.partNo||'-'); if (!parts[pk]) parts[pk]={ k:pk, name:String(r.partName||''), insp:0, ng:0 };
+    parts[pk].insp+=i; parts[pk].ng+=q; if (!parts[pk].name && r.partName) parts[pk].name=String(r.partName);
+  });
+  var base = new Date(to+'T00:00:00'), trend = [];
+  for (var k=2; k>=0; k--){
+    var d0 = new Date(base.getFullYear(), base.getMonth()-k, 1), d1 = new Date(d0.getFullYear(), d0.getMonth()+1, 0);
+    var st = kkStats(sym, l, kkIso(d0), kkIso(d1));
+    trend.push({ m:KK_TH_M[d0.getMonth()], pct:st.pct, insp:st.insp });
+  }
+  var pl = Object.keys(parts).map(function(x){ return parts[x]; }).filter(function(x){ return x.ng>0; }).sort(function(a,b){ return b.ng-a.ng; }).slice(0,3)
+    .map(function(x){ return { k:x.k, name:x.name, ng:x.ng, share: ng ? x.ng/ng*100 : 0, pct: x.insp ? x.ng/x.insp*100 : 0 }; });
+  return { insp:insp, ng:ng, pct: insp ? ng/insp*100 : 0, daysNg:Object.keys(dN).length, daysInsp:Object.keys(dI).length,
+    wd:{ pct: wi ? wn/wi*100 : 0, insp:wi, ng:wn }, we:{ pct: ei ? en/ei*100 : 0, insp:ei, ng:en }, trend:trend, parts:pl };
+}
 function kkClue(sym, line, from, to){
-  var all = kkStats(sym, line, from, to), c = { all:all, lines:[], week:[], parts:[] };
-  kkLines().forEach(function(l){ var s = kkStats(sym, l, from, to); c.lines.push({ k:l, pct:s.pct, ng:s.ng, insp:s.insp }); });
-  var wd = function(r){ var d = new Date(r.date+'T00:00:00').getDay(); return d>=1 && d<=4; };
-  var we = function(r){ var d = new Date(r.date+'T00:00:00').getDay(); return d===5 || d===6; };
-  var a = kkStats(sym, line, from, to, wd), b = kkStats(sym, line, from, to, we);
-  c.week = [{ k:'จ–พฤ', pct:a.pct, ng:a.ng, insp:a.insp }, { k:'ศ–ส', pct:b.pct, ng:b.ng, insp:b.insp }];
-  var byP = {}; kkRows(line, from, to).forEach(function(o){ var q = kkSymQty(o.r, sym); if (q>0){ var p = String(o.r.partNo||'-'); byP[p]=(byP[p]||0)+q; } });
-  c.parts = Object.keys(byP).map(function(p){ return { k:p, ng:byP[p], share: all.ng ? byP[p]/all.ng*100 : 0 }; }).sort(function(x,y){ return y.ng-x.ng; }).slice(0,3);
+  var c = { v:2, lines:[], total:kkClueOf(sym,'ALL',from,to) };
+  kkLines().forEach(function(l){ var o = kkClueOf(sym,l,from,to); o.k = l; c.lines.push(o); });
+  var sc = (line && line!=='ALL') ? c.lines.filter(function(x){ return x.k===line; })[0] : c.total;
+  c.all = { insp:sc.insp, ng:sc.ng, pct:sc.pct };
+  c.week = [{ k:'จ–พฤ', pct:sc.wd.pct, ng:sc.wd.ng, insp:sc.wd.insp }, { k:'ศ–ส', pct:sc.we.pct, ng:sc.we.ng, insp:sc.we.insp }];
+  var all = {}; kkRows(line, from, to).forEach(function(o){ var q = kkSymQty(o.r, sym); if (q>0){ var p = String(o.r.partNo||'-'); all[p]=(all[p]||0)+q; } });
+  c.parts = Object.keys(all).map(function(p){ return { k:p, ng:all[p], share: sc.ng ? all[p]/sc.ng*100 : 0 }; }).sort(function(x,y){ return y.ng-x.ng; }).slice(0,3);
   return c;
 }
-
-/* ── ผลก่อน/หลังแก้ (อัตโนมัติจากวันที่ลงมาตรการ) ── */
+function kkPermStatus(p){
+  if (p.vResult==='ok') return { k:'ok', t:'ทวนสอบแล้ว ✓ มีผล' };
+  if (p.vResult==='no') return { k:'bad', t:'ทวนสอบแล้ว ไม่มีผล' };
+  if (p.done) return { k:'wait', t:'ทำแล้ว รอทวนสอบ' };
+  if (p.due && p.due < kkToday()) return { k:'bad', t:'เกินกำหนด' };
+  return { k:'todo', t:'รอดำเนินการ' };
+}
 function kkResult(rec){
-  var ds = (rec.actions||[]).map(function(a){ return a.date; }).filter(Boolean).sort();
+  var tds = (rec.actions||[]).map(function(a){ return a.date; }).filter(Boolean);
+  var pds = (rec.perm||[]).map(function(p){ return p.done; }).filter(Boolean);
+  var ds = tds.concat(pds).sort();
   if (!ds.length) return { state:'none', txt:'ยังไม่ลงมาตรการ' };
-  var first = ds[0], last = ds[ds.length-1], today = kkToday();
+  var first = ds[0], last = pds.length ? pds.slice().sort().pop() : tds.slice().sort().pop(), today = kkToday();
   var bf = kkStats(rec.symptom, rec.line, kkAddDays(first,-30), kkAddDays(first,-1));
   var af = kkStats(rec.symptom, rec.line, last, today);
   var days = Math.round((new Date(today)-new Date(last))/86400000);
   if (!bf.insp) return { state:'nodata', txt:'ไม่มีข้อมูลก่อนแก้' };
   if (days < 7 || !af.insp) return { state:'wait', before:bf.pct, txt:'รอข้อมูลหลังแก้ (ต้องครบ 7 วัน)' };
   var red = bf.pct ? (bf.pct-af.pct)/bf.pct*100 : 0;
-  return { state:'ok', before:bf.pct, after:af.pct, red:red, reached: red >= (rec.reducePct||0) };
+  return { state:'ok', before:bf.pct, after:af.pct, red:red, reached: red >= (rec.reducePct||0), basis: pds.length ? 'perm' : 'temp' };
 }
 function kkResultHtml(res, rec){
   if (res.state!=='ok') return '<span style="color:var(--text-muted);font-size:11px;">'+escapeHtml(res.txt)+'</span>';
@@ -1325,13 +1387,44 @@ function kkRepeatNo(rec){
     if (id!==rec.id && o.symptom===rec.symptom && (o.line===rec.line || o.line==='ALL' || rec.line==='ALL') && (o.startDate||'') < (rec.startDate||'')) n++; });
   return n;
 }
+function kkN(n){ return Number(n||0).toLocaleString('th-TH'); }
+function kkClueHtml(c, full){
+  if (!c || c.v!==2) return kkClueBars(c || {lines:[],week:[],parts:[]});
+  c.lines = c.lines || []; c.lines.forEach(function(x){ x.parts = x.parts || []; x.trend = x.trend || []; });
+  var tot = c.total, hi = function(x){ return x.ng>0 && tot.pct>0 && x.pct >= tot.pct*1.3; };
+  if (!tot.insp) return '<span style="color:var(--text-muted);font-size:11px;">ไม่มีข้อมูลตรวจในช่วงนั้น</span>';
+  if (!full){
+    var h = '<table class="kk-ct kk-ctc"><thead><tr><th>สาย</th><th>NG</th><th>%</th><th>รหัสหลัก</th></tr></thead><tbody>';
+    c.lines.forEach(function(x){ h += '<tr><td><span class="kk-tag kk-l-'+x.k+'">'+x.k+'</span></td><td>'+kkN(x.ng)+'</td><td'+(hi(x)?' class="hi"':'')+'>'+kkPct(x.pct)+'%'+(hi(x)?' ▲':'')+'</td><td title="'+escapeHtml(x.parts[0]?x.parts[0].name:'')+'">'+(x.parts[0]?escapeHtml(x.parts[0].k):'—')+'</td></tr>'; });
+    return h + '<tr class="tot"><td>รวม</td><td>'+kkN(tot.ng)+'</td><td>'+kkPct(tot.pct)+'%</td><td></td></tr></tbody></table>';
+  }
+  var cols = c.lines.concat([ { k:'รวม', insp:tot.insp, ng:tot.ng, pct:tot.pct, daysNg:tot.daysNg, daysInsp:tot.daysInsp, wd:tot.wd, we:tot.we, trend:tot.trend, parts:[], isTot:true } ]);
+  var row = function(label, fn){ return '<tr><th class="rl">'+label+'</th>'+cols.map(function(x){ return '<td'+(x.isTot?' class="tot"':'')+'>'+fn(x)+'</td>'; }).join('')+'</tr>'; };
+  var m = tot.trend.map(function(t){ return t.m; });
+  var h = '<table class="kk-ct"><thead><tr><th></th>'+cols.map(function(x){ return '<th>'+(x.isTot?'รวม':'<span class="kk-tag kk-l-'+x.k+'">'+x.k+'</span>')+'</th>'; }).join('')+'</tr></thead><tbody>'
+    + row('ตรวจ (ชิ้น)', function(x){ return kkN(x.insp); })
+    + row('NG อาการนี้ (ชิ้น)', function(x){ return '<b>'+kkN(x.ng)+'</b>'; })
+    + row('% NG', function(x){ return '<b'+(!x.isTot && hi(x)?' class="hi"':'')+'>'+kkPct(x.pct)+'%</b>'+(!x.isTot && hi(x)?' ▲':''); })
+    + row('วันที่พบ / วันที่ตรวจ', function(x){ return x.daysNg+' / '+x.daysInsp+' วัน'; })
+    + row('แนวโน้ม % NG ('+escapeHtml(m[0])+'→'+escapeHtml(m[2])+')', function(x){ var t = x.trend, up = t[2].pct > t[0].pct, dn = t[2].pct < t[0].pct; return t.map(function(y){ return kkPct(y.pct); }).join(' → ')+(up?' <span class="kk-up">▲</span>':dn?' <span class="kk-dn">▼</span>':''); })
+    + row('% NG จ–พฤ / ศ–ส', function(x){ return kkPct(x.wd.pct)+' / '+kkPct(x.we.pct); })
+    + '</tbody></table>';
+  var any = c.lines.some(function(x){ return x.parts.length; });
+  if (any){
+    h += '<div class="kk-h4" style="margin:10px 0 4px;">รหัสชิ้นงานที่ NG มากสุดของแต่ละสาย</div><table class="kk-ct"><thead><tr><th>สาย</th><th>รหัสชิ้นงาน</th><th>ชื่อชิ้นงาน</th><th>NG (ชิ้น)</th><th>% ของ NG สายนั้น</th><th>% NG ของรหัส</th></tr></thead><tbody>';
+    c.lines.forEach(function(x){ x.parts.forEach(function(p,i){ h += '<tr>'+(i===0?'<td rowspan="'+x.parts.length+'"><span class="kk-tag kk-l-'+x.k+'">'+x.k+'</span></td>':'')+'<td>'+escapeHtml(p.k)+'</td><td>'+escapeHtml(p.name||'—')+'</td><td>'+kkN(p.ng)+'</td><td>'+Math.round(p.share)+'%</td><td>'+kkPct(p.pct)+'%</td></tr>'; }); });
+    h += '</tbody></table>';
+  }
+  return h;
+}
 function kkBars(items, hi){
   var mx = Math.max.apply(null, items.map(function(x){ return x.pct; }).concat([0.0001]));
   return items.map(function(x){
     return '<div class="kk-bar"><span class="l">'+escapeHtml(x.k)+'</span><span class="t"><i class="'+(x.pct===mx && x.pct>0 && hi?'h':'')+'" style="width:'+Math.round(x.pct/mx*100)+'%"></i></span><span class="n">'+kkPct(x.pct)+'%</span></div>';
   }).join('');
 }
-function kkClueHtml(c){
+function kkClueBars(c){
+  c.lines = c.lines||[]; c.week = c.week||[]; c.parts = c.parts||[];
   var out = kkBars(c.lines.filter(function(x){ return x.insp>0; }), true) + kkBars(c.week.filter(function(x){ return x.insp>0; }), true);
   if (c.parts.length) out += c.parts.map(function(p){ return '<div class="kk-bar"><span class="l" title="'+escapeHtml(p.k)+'">'+escapeHtml(p.k)+'</span><span class="t"><i style="width:'+Math.round(p.share)+'%"></i></span><span class="n">'+Math.round(p.share)+'%</span></div>'; }).join('');
   return out || '<span style="color:var(--text-muted);font-size:11px;">ไม่มีข้อมูล NG ในช่วงนั้น</span>';
@@ -1369,7 +1462,7 @@ function kkRender(){
     var x = S.map[sym] || {qty:0, rank:0, share:0}, all = Object.keys(KK.recs).filter(function(id){ return KK.recs[id].symptom===sym; }).map(function(id){ return KK.recs[id]; });
     var reds = []; all.forEach(function(r){ if ((r.status||'open')==='done'){ var q = kkResult(r); if (q.state==='ok') reds.push(q.red); } });
     var rep = all.filter(function(r){ return kkRepeatNo(r) > 0; }).length;
-    h += '<div class="kk-sum"><div><b>'+(x.qty||0).toLocaleString()+'</b><small>NG ชิ้น (90 วัน)</small></div><div><b>'+(x.rank?'#'+x.rank:'—')+'</b><small>Pareto '+(x.rank?kkPct(x.share)+'% ของ NG':'ไม่มีใน 90 วัน')+'</small></div><div><b>'+all.length+'</b><small>เรื่องที่เคยเปิด</small></div><div><b class="kk-dn">'+(reds.length?'ลด '+Math.round(reds.reduce(function(a,b){return a+b;},0)/reds.length)+'%':'—')+'</b><small>เฉลี่ยเรื่องที่ปิดแล้ว</small></div><div><b'+(rep?' class="kk-up"':'')+'>'+rep+'</b><small>เกิดซ้ำ</small></div></div>';
+    h += '<div class="kk-sum"><div><b>'+(x.qty||0).toLocaleString()+'</b><small>NG ชิ้น (90 วัน)</small></div><div><b>'+(x.rank?'#'+x.rank:'—')+'</b><small>Pareto '+(x.rank?kkPct(x.share)+'% ของ NG':'ไม่มีใน 90 วัน')+'</small></div><div><b>'+all.length+'</b><small>เรื่องที่เคยเปิด</small></div><div>'+(function(){ if (!reds.length) return '<b>—</b>'; var a = Math.round(reds.reduce(function(x,y){return x+y;},0)/reds.length); return '<b class="'+(a>=0?'kk-dn':'kk-up')+'">'+(a>=0?'ลด ':'เพิ่ม ')+Math.abs(a)+'%</b>'; })()+'<small>เฉลี่ยเรื่องที่ปิดแล้ว</small></div><div><b'+(rep?' class="kk-up"':'')+'>'+rep+'</b><small>เกิดซ้ำ</small></div></div>';
   }
   if (!list.length){
     h += '<div class="empty">'+(sym && !kkCaseCount(sym) ? '“'+escapeHtml(sym)+'” ยังไม่เคยเปิดเรื่อง'+(canEdit()?'<br><br><button class="btn btn-primary btn-sm" onclick="kkOpenModal(\''+escapeHtml(sym).replace(/'/g,"\\'")+'\')">＋ เปิดใบ PAR / เพิ่มปัญหา</button>':'') : 'ไม่พบรายการตามตัวกรอง')+'</div>';
@@ -1381,13 +1474,20 @@ function kkRender(){
         + '<td><span class="kk-tag kk-l-'+r.line+'">'+(r.line==='ALL'?'ทุกสาย':r.line)+'</span>'+(rn?'<br><span class="kk-tag kk-s-rep" style="margin-top:3px;">เกิดซ้ำ ครั้งที่ '+(rn+1)+'</span>':'')+'</td>'
         + '<td>'+kkClueHtml(r.clue||{lines:[],week:[],parts:[]})+'</td>'
         + '<td>'+kkPct(r.baseline||0)+'% → ≤ <b>'+kkPct(r.target||0)+'%</b><br><span style="font-size:11px;color:var(--text-mid)">ลด ≥ '+Math.round(r.reducePct||0)+'%</span></td>'
-        + '<td>'+kkShort(r.causes)+'</td><td>'+kkShort((r.actions||[]).map(function(a){ return a.text; }))+'</td>'
+        + '<td>'+kkShort(r.causes)+'</td><td>'+kkActCell(r)+'</td>'
         + '<td>'+kkResultHtml(res, r)+'</td><td><span class="kk-tag '+(st?'kk-s-done':'kk-s-open')+'">'+(st?'ปิดแล้ว':'กำลังแก้ไข')+'</span></td></tr>';
       if (open) h += '<tr class="kk-det"><td colspan="8">'+kkDetailHtml(r)+'</td></tr>';
     });
     h += '</tbody></table></div><div class="kk-warn" style="margin-top:10px;">เบาะแสเป็นภาพ ณ วันที่เปิดเรื่อง (snapshot) — ข้อมูลดิบรายวันยังอยู่ที่หน้า Analytics ส่วนผลที่ได้คำนวณใหม่อัตโนมัติจากวันที่ลงมาตรการ</div>';
   }
   $('kkWrap').innerHTML = h;
+}
+function kkActCell(r){
+  var h = [];
+  (r.actions||[]).filter(function(a){ return a.text; }).forEach(function(a){ h.push('<span class="kk-tag kk-s-open" style="font-size:9.5px;">ชั่วคราว</span> '+escapeHtml(a.text)); });
+  (r.perm||[]).filter(function(p){ return p.text; }).forEach(function(p){ var st = kkPermStatus(p); h.push('<span class="kk-tag kk-s-done" style="font-size:9.5px;">ถาวร</span> '+escapeHtml(p.text)+' <span class="kk-ps kk-ps-'+st.k+'">'+st.t+'</span>'); });
+  if (!h.length) return '<span style="color:var(--text-muted)">—</span>';
+  return h.slice(0,3).join('<br>') + (h.length>3 ? '<br><span style="color:var(--text-muted);font-size:11px;">+อีก '+(h.length-3)+' รายการ</span>' : '');
 }
 function kkShort(arr){
   arr = (arr||[]).filter(Boolean); if (!arr.length) return '<span style="color:var(--text-muted)">—</span>';
@@ -1396,9 +1496,11 @@ function kkShort(arr){
 function kkToggle(id){ KK.open[id] = !KK.open[id]; kkRender(); }
 function kkDetailHtml(r){
   var c = r.clue || {parts:[]};
-  var h = '<div class="kk-det-grid"><div class="kk-box"><h5>🔎 เบาะแส (ช่วง '+kkFmtD(r.periodFrom)+' – '+kkFmtD(r.periodTo)+')</h5>'+kkClueHtml(c)+'</div>'
+  var h = '<div class="kk-det-grid" style="grid-template-columns:1fr 1fr;"><div class="kk-box" style="grid-column:1/-1;overflow-x:auto;"><h5>🔎 เบาะแส ณ วันเปิดเรื่อง (ช่วง '+kkFmtD(r.periodFrom)+' – '+kkFmtD(r.periodTo)+')</h5>'+kkClueHtml(c, true)+'</div>'
     + '<div class="kk-box"><h5>สาเหตุ</h5>'+((r.causes||[]).length ? r.causes.map(function(t,i){ return (i+1)+'. '+escapeHtml(t); }).join('<br>') : '—')+'</div>'
-    + '<div class="kk-box"><h5>การแก้ไข</h5>'+((r.actions||[]).length ? r.actions.map(function(a,i){ return (i+1)+'. '+escapeHtml(a.text)+' <span style="color:var(--text-muted)">('+kkFmtD(a.date)+')</span>'; }).join('<br>') : '—')+'</div></div>';
+    + '<div class="kk-box"><h5>การแก้ไขชั่วคราว</h5>'+((r.actions||[]).length ? r.actions.map(function(a,i){ return (i+1)+'. '+escapeHtml(a.text)+' <span style="color:var(--text-muted)">('+kkFmtD(a.date)+')</span>'; }).join('<br>') : '—')+'</div></div>'
+    + '<div class="kk-box" style="margin-top:10px;"><h5>การแก้ไขถาวร (ISO 9001 ข้อ 10.2)</h5>'+((r.perm||[]).length ? '<table style="font-size:11.5px;"><thead><tr><th>#</th><th>มาตรการ</th><th>ผู้รับผิดชอบ</th><th>กำหนด/ทำเสร็จ</th><th>เอกสารที่แก้</th><th>ทบทวนความเสี่ยง</th><th>ทวนสอบประสิทธิผล</th><th>สถานะ</th></tr></thead><tbody>'+r.perm.map(function(p,i){ var st = kkPermStatus(p);
+      return '<tr><td>'+(i+1)+'</td><td>'+escapeHtml(p.text)+'</td><td>'+escapeHtml(p.owner||'—')+'</td><td>'+kkFmtD(p.due)+' / '+kkFmtD(p.done)+'</td><td>'+(p.noDoc?'ไม่ต้องแก้เอกสาร':escapeHtml(p.docCode||'—'))+'</td><td>'+(p.risk?'✓ ทบทวนแล้ว':'—')+'</td><td>'+(p.vDate?kkFmtD(p.vDate)+' · '+escapeHtml(p.vBy||'')+' · '+(p.vResult==='ok'?'มีผล':p.vResult==='no'?'ไม่มีผล':'—'):'—')+'</td><td><span class="kk-ps kk-ps-'+st.k+'">'+st.t+'</span></td></tr>'; }).join('')+'</tbody></table>' : '<span style="color:var(--text-muted)">ยังไม่มีมาตรการถาวร</span>')+'</div>';
   if (canEdit()) h += '<div style="margin-top:8px;display:flex;gap:6px;"><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();kkOpenModal(null,\''+r.id+'\')">✏️ แก้ไข</button>'
     + (session.role==='admin' ? '<button class="btn btn-danger btn-sm" onclick="event.stopPropagation();kkDelete(\''+r.id+'\')">ลบ</button>' : '') + '</div>';
   return h;
@@ -1412,8 +1514,8 @@ function kkDelete(id){
 function kkOpenModal(sym, id){
   var d;
   if (id && KK.recs[id]){ d = JSON.parse(JSON.stringify(KK.recs[id])); d.id = id; }
-  else { var to = kkToday(); d = { id:null, symptom:sym||KK.sym||'', line:'B2', startDate:to, periodFrom:kkAddDays(to,-90), periodTo:to, target:0, causes:[''], actions:[{text:'',date:''}], status:'open' }; }
-  d.causes = d.causes && d.causes.length ? d.causes : ['']; d.actions = d.actions && d.actions.length ? d.actions : [{text:'',date:''}];
+  else { var to = kkToday(); d = { id:null, symptom:sym||KK.sym||'', line:'B2', startDate:to, periodFrom:kkAddDays(to,-90), periodTo:to, target:0, causes:[''], actions:[{text:'',date:''}], perm:[], status:'open' }; }
+  d.perm = d.perm || []; d.causes = d.causes && d.causes.length ? d.causes : ['']; d.actions = d.actions && d.actions.length ? d.actions : [{text:'',date:''}];
   KK.draft = d; KK.kbMode = false; KK.keepClue = !!id; KK.used = {};
   kkCalc(!id); kkModalRender(); $('kkModal').style.display = 'flex';
 }
@@ -1435,17 +1537,27 @@ function kkSync(){
   if (g('kmTarget')!==null) d.target = parseFloat(g('kmTarget')) || 0;
   if (g('kmStatus')!==null) d.status = g('kmStatus');
   d.causes = Array.prototype.map.call(document.querySelectorAll('#kkModal .kc'), function(e){ return e.value; });
+  var q = function(row, c){ var e = row.querySelector('.'+c); return e ? e.value : ''; };
+  if ($('kkPermBox')) d.perm = Array.prototype.map.call(document.querySelectorAll('#kkModal .kp'), function(row){
+    return { text:q(row,'kpt'), owner:q(row,'kpo'), due:q(row,'kpdue'), done:q(row,'kpdone'), docCode:q(row,'kpdoc'), noDoc:row.querySelector('.kpnd').checked, risk:row.querySelector('.kprisk').checked, vDate:q(row,'kpvd'), vBy:q(row,'kpvb'), vResult:q(row,'kpvr') };
+  });
   var at = document.querySelectorAll('#kkModal .kat'), ad = document.querySelectorAll('#kkModal .kad');
   d.actions = Array.prototype.map.call(at, function(e,i){ return { text:e.value, date: ad[i] ? ad[i].value : '' }; });
 }
 function kkRecalc(){ kkSync(); KK.keepClue = false; kkCalc(true); kkModalRender(); }
-function kkAddRow(kind){ kkSync(); var d = KK.draft; if (kind==='c') d.causes.push(''); else d.actions.push({text:'',date:kkToday()}); kkModalRender(); }
-function kkDelRow(kind, i){ kkSync(); var d = KK.draft; var a = kind==='c' ? d.causes : d.actions; a.splice(i,1); if (!a.length) a.push(kind==='c' ? '' : {text:'',date:''}); kkModalRender(); }
+function kkNewPerm(t){ return { text:t||'', owner:'', due:'', done:'', docCode:'', noDoc:false, risk:false, vDate:'', vBy:'', vResult:'' }; }
+function kkAddRow(kind){ kkSync(); var d = KK.draft; if (kind==='c') d.causes.push(''); else if (kind==='p') d.perm.push(kkNewPerm()); else d.actions.push({text:'',date:kkToday()}); kkModalRender(); }
+function kkDelRow(kind, i){ kkSync(); var d = KK.draft; if (kind==='p'){ d.perm.splice(i,1); } else { var a = kind==='c' ? d.causes : d.actions; a.splice(i,1); if (!a.length) a.push(kind==='c' ? '' : {text:'',date:''}); } kkModalRender(); }
+function kkFuzzy(map, sym){
+  if (map[sym]) return map[sym]; var r = null;
+  Object.keys(map).some(function(n){ if (sym && (sym.indexOf(n)>=0 || n.indexOf(sym)>=0)) { r = map[n]; return true; } });
+  return r;
+}
 function kkKbOf(sym){
-  var k = KK.kb[kkKey(sym)];
-  if (k && (k.causes || k.actions)) return { causes:(k.causes||[]), actions:(k.actions||[]), custom:true };
-  var b = KK_DEFAULT_KB[sym]; if (!b) Object.keys(KK_DEFAULT_KB).some(function(n){ if (sym && (sym.indexOf(n)>=0 || n.indexOf(sym)>=0)) { b = KK_DEFAULT_KB[n]; return true; } });
-  return b || KK_GENERIC;
+  var k = KK.kb[kkKey(sym)], perm = kkFuzzy(KK_DEFAULT_PERM, sym) || KK_GENERIC_PERM;
+  if (k && (k.causes || k.actions || k.perm)) return { causes:(k.causes||[]), actions:(k.actions||[]), perm:(k.perm||perm), custom:true };
+  var b = kkFuzzy(KK_DEFAULT_KB, sym) || KK_GENERIC;
+  return { causes:b.causes, actions:b.actions, perm:perm };
 }
 function kkSuggest(){
   var d = KK.draft, S = { causes:[], actions:[] };
@@ -1460,12 +1572,16 @@ function kkSuggest(){
 function kkPastActions(){
   var d = KK.draft, out = [];
   Object.keys(KK.recs).forEach(function(id){ var r = KK.recs[id]; if (id===d.id || r.symptom!==d.symptom) return;
-    var q = kkResult(r); (r.actions||[]).forEach(function(a){ if (a.text) out.push({ t:a.text, red:(q.state==='ok'?q.red:null), src:r.line }); }); });
-  return out.sort(function(a,b){ return (b.red==null?-999:b.red)-(a.red==null?-999:a.red); }).slice(0,4);
+    var q = kkResult(r), red = q.state==='ok' ? q.red : null;
+    (r.actions||[]).forEach(function(a){ if (a.text) out.push({ t:a.text, red:red, src:r.line, kind:'a', ver:false }); });
+    (r.perm||[]).forEach(function(p){ if (p.text) out.push({ t:p.text, red:red, src:r.line, kind:'p', ver:p.vResult==='ok' }); });
+  });
+  return out.sort(function(a,b){ return ((b.ver?1000:0)+(b.kind==='p'?100:0)+(b.red==null?-99:b.red)) - ((a.ver?1000:0)+(a.kind==='p'?100:0)+(a.red==null?-99:a.red)); }).slice(0,5);
 }
 function kkUse(kind, ti){
   kkSync(); var d = KK.draft, t = KK.sugs[ti]; if (!t) return;
   if (kind==='c'){ if (d.causes.length===1 && !d.causes[0]) d.causes = [t]; else d.causes.push(t); }
+  else if (kind==='p'){ if (d.perm.length===1 && !d.perm[0].text) d.perm = [kkNewPerm(t)]; else d.perm.push(kkNewPerm(t)); }
   else { if (d.actions.length===1 && !d.actions[0].text) d.actions = [{text:t,date:kkToday()}]; else d.actions.push({text:t,date:kkToday()}); }
   KK.used[kind+ti] = true; kkModalRender();
 }
@@ -1479,12 +1595,13 @@ function kkModalRender(){
     + '<div class="field"><label>วันที่เริ่มเรื่อง</label><input id="kmStart" type="date" value="'+(d.startDate||'')+'"></div></div>'
     + '<div class="kk-h4">🔎 เบาะแสจากข้อมูล NG <span class="kk-auto">อัตโนมัติ</span></div>'
     + '<div class="row" style="align-items:flex-end;"><div class="field"><label>ช่วงข้อมูล จาก</label><input id="kmFrom" type="date" value="'+(d.periodFrom||'')+'" onchange="kkRecalc()"></div><div class="field"><label>ถึง</label><input id="kmTo" type="date" value="'+(d.periodTo||'')+'" onchange="kkRecalc()"></div></div>'
-    + '<div class="kk-cl">'+(c ? kkClueHtml(c) : '<span style="color:var(--text-muted);font-size:11.5px;">เลือกอาการเพื่อดูเบาะแส</span>')+'</div>'
+    + '<div class="kk-cl2">'+(c ? kkClueHtml(c, true) : '<span style="color:var(--text-muted);font-size:11.5px;">เลือกอาการเพื่อดูเบาะแส</span>')+'</div>'
     + '<div class="kk-h4">🎯 เป้าหมาย</div><div class="row"><div class="field"><label>% NG ปัจจุบัน <span class="kk-auto">auto</span></label><input type="text" value="'+kkPct(d.baseline||0)+'%" disabled></div>'
     + '<div class="field"><label>เป้า % NG (≤)</label><input id="kmTarget" type="number" step="0.01" min="0" value="'+(d.target||'')+'" oninput="kkTgtUpd()"></div>'
     + '<div class="field"><label>ต้องลดอย่างน้อย <span class="kk-auto">auto</span></label><input id="kmRed" type="text" value="'+kkRedTxt(d)+'" disabled></div></div>'
     + '<div class="kk-h4">สาเหตุ</div><div class="kk-list">'+d.causes.map(function(t,i){ return '<div class="r"><span class="n">'+(i+1)+'</span><input type="text" class="kc" value="'+escapeHtml(t)+'" placeholder="สาเหตุ…"><button class="kk-x" onclick="kkDelRow(\'c\','+i+')">✕</button></div>'; }).join('')+'</div><span class="kk-add" onclick="kkAddRow(\'c\')">＋ เพิ่มสาเหตุ</span>'
-    + '<div class="kk-h4">การแก้ไข / มาตรการ <span style="font-weight:400;color:var(--text-mid);font-size:11px;">(วันที่ใช้คำนวณผลก่อน–หลัง)</span></div><div class="kk-list">'+d.actions.map(function(a,i){ return '<div class="r"><span class="n">'+(i+1)+'</span><input type="text" class="kat" value="'+escapeHtml(a.text)+'" placeholder="มาตรการ…"><input type="date" class="kad" value="'+(a.date||'')+'"><button class="kk-x" onclick="kkDelRow(\'a\','+i+')">✕</button></div>'; }).join('')+'</div><span class="kk-add" onclick="kkAddRow(\'a\')">＋ เพิ่มมาตรการ</span>'
+    + '<div class="kk-h4">การแก้ไขชั่วคราว <span style="font-weight:400;color:var(--text-mid);font-size:11px;">(กันของเสียระหว่างรอแก้ต้นเหตุ)</span></div><div class="kk-list">'+d.actions.map(function(a,i){ return '<div class="r"><span class="n">'+(i+1)+'</span><input type="text" class="kat" value="'+escapeHtml(a.text)+'" placeholder="มาตรการ…"><input type="date" class="kad" value="'+(a.date||'')+'"><button class="kk-x" onclick="kkDelRow(\'a\','+i+')">✕</button></div>'; }).join('')+'</div><span class="kk-add" onclick="kkAddRow(\'a\')">＋ เพิ่มมาตรการ</span>'
+    + kkPermHtml(d)
     + '<div class="row" style="margin-top:8px;"><div class="field" style="max-width:200px"><label>สถานะ</label><select id="kmStatus"><option value="open"'+(d.status!=='done'?' selected':'')+'>กำลังแก้ไข</option><option value="done"'+(d.status==='done'?' selected':'')+'>ปิดแล้ว</option></select></div></div>';
   var R;
   if (KK.kbMode) R = kkKbHtml(d);
@@ -1496,49 +1613,79 @@ function kkModalRender(){
     sg.causes.forEach(function(x){ any = true; R += '<div class="kk-it"><div><span class="kk-src h">'+x.why+'</span><b>'+escapeHtml(x.t)+'</b></div>'+sugBtn('c', x.t)+'</div>'; });
     kb.causes.forEach(function(t){ any = true; R += '<div class="kk-it"><div><span class="kk-src k">ฐานความรู้</span><b>'+escapeHtml(t)+'</b></div>'+sugBtn('c', t)+'</div>'; });
     if (!any) R += '<div style="font-size:11.5px;color:var(--text-muted)">ยังไม่มีข้อเสนอ</div>';
-    R += '<div class="kk-h4">มาตรการที่เคยใช้ / น่าลอง</div>';
-    past.forEach(function(x){ R += '<div class="kk-it"><div><span class="kk-src h">เรื่องในอดีต ('+escapeHtml(x.src==='ALL'?'ทุกสาย':x.src)+')</span><b>'+escapeHtml(x.t)+'</b>'+(x.red!=null?'<small>ผลที่เคยได้: '+(x.red>=0?'ลด ':'เพิ่ม ')+Math.abs(Math.round(x.red))+'%</small>':'<small>ยังไม่มีผลวัด</small>')+'</div>'+sugBtn('a', x.t)+'</div>'; });
+    R += '<div class="kk-h4">มาตรการที่เคยใช้ (ชั่วคราว/ถาวร)</div>';
+    past.forEach(function(x){ R += '<div class="kk-it"><div><span class="kk-src h">เรื่องในอดีต ('+escapeHtml(x.src==='ALL'?'ทุกสาย':x.src)+')</span><b>'+escapeHtml(x.t)+'</b>'+(x.kind==='p'?'<small><b style="color:#166534">ถาวร</b>'+(x.ver?' · ทวนสอบแล้วว่ามีผล':' · ยังไม่ทวนสอบ')+'</small>':'<small><b style="color:#92400e">ชั่วคราว</b></small>')+(x.red!=null?'<small>ผลที่เคยได้: '+(x.red>=0?'ลด ':'เพิ่ม ')+Math.abs(Math.round(x.red))+'%</small>':'<small>ยังไม่มีผลวัด</small>')+'</div>'+sugBtn(x.kind, x.t)+'</div>'; });
+    R += '<div class="kk-h4">แก้ชั่วคราวที่น่าลอง</div>';
     kb.actions.forEach(function(t){ R += '<div class="kk-it"><div><span class="kk-src k">ฐานความรู้</span><b>'+escapeHtml(t)+'</b></div>'+sugBtn('a', t)+'</div>'; });
+    R += '<div class="kk-h4">แก้ถาวรที่น่าลอง</div>';
+    kb.perm.forEach(function(t){ R += '<div class="kk-it"><div><span class="kk-src k">ฐานความรู้</span><b>'+escapeHtml(t)+'</b></div>'+sugBtn('p', t)+'</div>'; });
     R += '<div class="kk-warn">⚠️ ข้อเสนอเป็นเพียงตัวช่วยคิด ต้องยืนยันสาเหตุจริงที่หน้างานก่อนลงมาตรการ</div>'
       + (session.role==='admin' && d.symptom ? '<div style="margin-top:8px;"><button class="btn btn-ghost btn-sm" onclick="kkKbToggle(true)">✏️ แก้ฐานความรู้ของ “'+escapeHtml(d.symptom)+'”</button></div>' : '');
   }
   $('kkModal').innerHTML = '<div class="kk-m"><div class="kk-mh"><span>'+(d.id?'แก้ไขเรื่อง Kakotora':'＋ เพิ่มปัญหา (Kakotora)')+'</span><button class="kk-x" style="color:#fff" onclick="kkCloseModal()">✕</button></div><div class="kk-body"><div class="kk-L">'+L+'</div><div class="kk-R">'+R+'</div></div>'
     + '<div class="kk-mf"><span style="font-size:11px;color:var(--text-mid)">บันทึกเก็บเฉพาะสรุปเบาะแส + รายการสาเหตุ/มาตรการ — ข้อมูลดิบรายวันไม่ถูกคัดลอก</span><span><button class="btn btn-ghost btn-sm" onclick="kkCloseModal()">ยกเลิก</button> '+(d.id?'<button class="btn btn-ghost btn-sm" onclick="kkRecalc()">คำนวณเบาะแสใหม่</button> ':'')+'<button class="btn btn-primary btn-sm" onclick="kkSave()">บันทึก</button></span></div></div>';
 }
+function kkPermHtml(d){
+  var res = kkResult(d), hint = res.state==='ok' ? kkPct(res.before)+'% → '+kkPct(res.after)+'% (ลด '+Math.round(res.red)+'%)' : res.txt;
+  var inp = function(c,v,ph,ty){ return '<input type="'+(ty||'text')+'" class="'+c+'" value="'+escapeHtml(v||'')+'" placeholder="'+(ph||'')+'">'; };
+  var h = '<div class="kk-h4" id="kkPermBox">การแก้ไขถาวร <span style="font-weight:400;color:var(--text-mid);font-size:11px;">(แก้ที่ต้นเหตุ · ตาม ISO 9001 ข้อ 10.2)</span></div>';
+  h += (d.perm||[]).map(function(p,i){
+    var st = kkPermStatus(p);
+    return '<div class="kp"><div class="kp-h"><span class="n">'+(i+1)+'</span>'+inp('kpt',p.text,'มาตรการถาวร…')+'<span class="kk-ps kk-ps-'+st.k+'">'+st.t+'</span><button class="kk-x" onclick="kkDelRow(\'p\','+i+')">✕</button></div>'
+      + '<div class="kp-g"><label>ผู้รับผิดชอบ'+inp('kpo',p.owner,'ชื่อ/แผนก')+'</label><label>กำหนดเสร็จ'+inp('kpdue',p.due,'','date')+'</label><label>วันที่ทำเสร็จ'+inp('kpdone',p.done,'','date')+'</label>'
+      + '<label>เอกสารที่แก้ไข (รหัส)'+inp('kpdoc',p.docCode,'เช่น APK-WI-QA-004')+'<span class="kp-c"><input type="checkbox" class="kpnd"'+(p.noDoc?' checked':'')+'> ไม่ต้องแก้เอกสาร</span></label>'
+      + '<label>ทบทวนความเสี่ยง/โอกาส<span class="kp-c"><input type="checkbox" class="kprisk"'+(p.risk?' checked':'')+'> ทบทวนแล้ว</span></label><span></span>'
+      + '<label>ทวนสอบประสิทธิผล วันที่'+inp('kpvd',p.vDate,'','date')+'</label><label>ผู้ทวนสอบ'+inp('kpvb',p.vBy,'ชื่อ')+'</label>'
+      + '<label>ผลทวนสอบ<select class="kpvr"><option value=""'+(!p.vResult?' selected':'')+'>— ยังไม่ทวนสอบ —</option><option value="ok"'+(p.vResult==='ok'?' selected':'')+'>มีผล</option><option value="no"'+(p.vResult==='no'?' selected':'')+'>ไม่มีผล</option></select></label></div>'
+      + '<div class="kp-hint">ข้อมูลประกอบการทวนสอบ (% NG ก่อน→หลัง): '+escapeHtml(hint)+'</div></div>';
+  }).join('');
+  return h + '<span class="kk-add" onclick="kkAddRow(\'p\')">＋ เพิ่มมาตรการถาวร</span>';
+}
 function kkRedTxt(d){ return d.baseline>0 && d.target>0 ? 'ลด ≥ '+Math.max(0,Math.round((d.baseline-d.target)/d.baseline*100))+'%' : '—'; }
 function kkTgtUpd(){ var d = KK.draft; var v = parseFloat($('kmTarget').value)||0; d.target = v; $('kmRed').value = kkRedTxt(d); }
 function kkKbToggle(on){
   kkSync(); KK.kbMode = on;
-  if (on){ var kb = kkKbOf(KK.draft.symptom); KK.kbDraft = { causes:kb.causes.slice(), actions:kb.actions.slice() }; if (!KK.kbDraft.causes.length) KK.kbDraft.causes=['']; if (!KK.kbDraft.actions.length) KK.kbDraft.actions=['']; }
+  if (on){ var kb = kkKbOf(KK.draft.symptom); KK.kbDraft = { causes:kb.causes.slice(), actions:kb.actions.slice(), perm:kb.perm.slice() }; ['causes','actions','perm'].forEach(function(k){ if (!KK.kbDraft[k].length) KK.kbDraft[k]=['']; }); }
   kkModalRender();
 }
 function kkKbSync(){
   var f = function(c){ return Array.prototype.map.call(document.querySelectorAll('#kkModal .'+c), function(e){ return e.value; }); };
-  KK.kbDraft.causes = f('kbc'); KK.kbDraft.actions = f('kba');
+  KK.kbDraft.causes = f('kbc'); KK.kbDraft.actions = f('kba'); KK.kbDraft.perm = f('kbp');
 }
-function kkKbAdd(k){ kkKbSync(); KK.kbDraft[k==='c'?'causes':'actions'].push(''); kkModalRender(); }
-function kkKbDel(k,i){ kkKbSync(); var a = KK.kbDraft[k==='c'?'causes':'actions']; a.splice(i,1); if (!a.length) a.push(''); kkModalRender(); }
+function kkKbKey(k){ return k==='c'?'causes':k==='p'?'perm':'actions'; }
+function kkKbAdd(k){ kkKbSync(); KK.kbDraft[kkKbKey(k)].push(''); kkModalRender(); }
+function kkKbDel(k,i){ kkKbSync(); var a = KK.kbDraft[kkKbKey(k)]; a.splice(i,1); if (!a.length) a.push(''); kkModalRender(); }
 function kkKbHtml(d){
   var rows = function(arr, cls, k){ return '<div class="kk-list">'+arr.map(function(t,i){ return '<div class="r"><span class="n">'+(i+1)+'</span><input type="text" class="'+cls+'" value="'+escapeHtml(t)+'" placeholder="พิมพ์รายการ…"><button class="kk-x" onclick="kkKbDel(\''+k+'\','+i+')">✕</button></div>'; }).join('')+'</div>'; };
   return '<div style="font-weight:700;color:var(--navy);margin-bottom:6px;">✏️ ฐานความรู้: '+escapeHtml(d.symptom)+'</div>'
     + '<div class="kk-h4" style="margin-top:4px;">สาเหตุที่พบบ่อย</div>'+rows(KK.kbDraft.causes,'kbc','c')+'<span class="kk-add" onclick="kkKbAdd(\'c\')">＋ เพิ่มสาเหตุ</span>'
-    + '<div class="kk-h4">มาตรการที่ควรลอง</div>'+rows(KK.kbDraft.actions,'kba','a')+'<span class="kk-add" onclick="kkKbAdd(\'a\')">＋ เพิ่มมาตรการ</span>'
+    + '<div class="kk-h4">แก้ชั่วคราวที่ควรลอง</div>'+rows(KK.kbDraft.actions,'kba','a')+'<span class="kk-add" onclick="kkKbAdd(\'a\')">＋ เพิ่มมาตรการชั่วคราว</span>'
+    + '<div class="kk-h4">แก้ถาวรที่ควรลอง</div>'+rows(KK.kbDraft.perm,'kbp','p')+'<span class="kk-add" onclick="kkKbAdd(\'p\')">＋ เพิ่มมาตรการถาวร</span>'
     + '<div style="margin-top:10px;"><button class="btn btn-primary btn-sm" onclick="kkKbSave()">บันทึกฐานความรู้</button> <button class="btn btn-ghost btn-sm" onclick="kkKbToggle(false)">กลับ</button></div>';
 }
 function kkKbSave(){
   kkKbSync(); var d = KK.draft, cl = function(a){ return a.map(function(s){ return s.trim(); }).filter(Boolean); };
-  var obj = { causes: cl(KK.kbDraft.causes), actions: cl(KK.kbDraft.actions), updatedBy: session.user.name||session.pin, updatedAt: new Date().toISOString() };
+  var obj = { causes: cl(KK.kbDraft.causes), actions: cl(KK.kbDraft.actions), perm: cl(KK.kbDraft.perm), updatedBy: session.user.name||session.pin, updatedAt: new Date().toISOString() };
   fbPut(PATHS.kkkb+'/'+kkKey(d.symptom), obj).then(function(r){ if (!r.ok) throw 0; KK.kb[kkKey(d.symptom)] = obj; KK.kbMode = false; toast('บันทึกฐานความรู้แล้ว'); kkModalRender(); }).catch(function(){ toast('บันทึกไม่สำเร็จ'); });
 }
 function kkSave(){
   kkSync(); var d = KK.draft;
   if (!d.symptom) { toast('กรุณาระบุอาการ'); return; }
   if (!(d.target >= 0) || !$('kmTarget').value) { toast('กรุณาใส่เป้า % NG'); return; }
+  if (d.status==='done'){
+    var bad = [];
+    (d.perm||[]).filter(function(p){ return p.text.trim(); }).forEach(function(p,i){
+      var m = []; if (!p.done) m.push('วันที่ทำเสร็จ'); if (!p.noDoc && !(p.docCode||'').trim()) m.push('เอกสารที่แก้ไข'); if (!p.risk) m.push('ทบทวนความเสี่ยง'); if (!p.vDate || !(p.vBy||'').trim()) m.push('วันที่/ผู้ทวนสอบ'); if (p.vResult!=='ok') m.push('ผลทวนสอบต้อง "มีผล"');
+      if (m.length) bad.push('ถาวร #'+(i+1)+': '+m.join(', '));
+    });
+    if (bad.length){ alert('ปิดเรื่องไม่ได้ — มาตรการถาวรยังไม่ครบตาม ISO\n\n'+bad.join('\n')+'\n\nกรอกให้ครบ หรือเปลี่ยนสถานะเป็น "กำลังแก้ไข"'); return; }
+  }
   var rec = {
     symptom:d.symptom, line:d.line, startDate:d.startDate, periodFrom:d.periodFrom, periodTo:d.periodTo, clue:d.clue || null,
     baseline: Math.round((d.baseline||0)*100)/100, target:d.target, reducePct: d.baseline>0 ? Math.max(0, Math.round((d.baseline-d.target)/d.baseline*1000)/10) : 0,
     causes: d.causes.map(function(s){ return s.trim(); }).filter(Boolean),
     actions: d.actions.filter(function(a){ return a.text.trim(); }).map(function(a){ return { text:a.text.trim(), date:a.date||'' }; }),
+    perm: (d.perm||[]).filter(function(p){ return p.text.trim(); }).map(function(p){ return { text:p.text.trim(), owner:(p.owner||'').trim(), due:p.due||'', done:p.done||'', docCode:(p.docCode||'').trim(), noDoc:!!p.noDoc, risk:!!p.risk, vDate:p.vDate||'', vBy:(p.vBy||'').trim(), vResult:p.vResult||'' }; }),
     status: d.status||'open', updatedAt:new Date().toISOString(), updatedBy: session.user.name||session.pin
   };
   var id = d.id || ('K'+Date.now());
