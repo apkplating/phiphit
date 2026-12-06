@@ -483,7 +483,7 @@ if ('caches' in window) {
 <div id="v-is" class="view">
   <div class="card">
     <div class="card-label">📋 Inspection Standard (IS) ของเคมีแต่ละตัว</div>
-    <div style="font-size:11px;color:var(--text-muted);margin-bottom:8px;">หน้างานกด "ดู IS" เพื่อเปิดมาตรฐานของเคมีตัวนั้น — ผู้ดูแล (admin) เป็นผู้เพิ่ม/แก้ไข</div>
+    <div style="font-size:11px;color:var(--text-muted);margin-bottom:8px;">หน้างานกด "ดู IS" เพื่อเปิดมาตรฐานของเคมีตัวนั้น (ฉบับ Rev. ล่าสุดจาก Doc Control อัตโนมัติ) — ผู้ดูแล (admin) เป็นผู้เลือกผูกรหัสเอกสาร</div>
     <div class="field" style="margin-bottom:8px;"><input type="text" id="isSearch" placeholder="🔎 ค้นหา รหัส / ชื่อเคมี / ผู้ขาย / เลขที่ IS" oninput="renderIsTab()"></div>
     <label style="display:flex;align-items:center;gap:6px;font-size:11px;margin-bottom:8px;cursor:pointer;"><input type="checkbox" id="isOnlyMissing" onchange="renderIsTab()"> แสดงเฉพาะที่ยังไม่มี IS</label>
     <div id="isSummary" style="font-size:11px;font-weight:600;margin-bottom:6px;"></div>
@@ -725,7 +725,8 @@ function tab(t) {
   if (t==='stock') { populateStockSel(); renderStockCard(); }
   if (t==='in')    { renderInSelect(); loadQCTopics(); renderQCChecklist(); renderCertLinks(); try { pu5Init(); } catch(e){ console.warn('pu5Init', e); } }
   if (t==='items') { renderItemsList(); }
-  if (t==='is')    { renderIsTab(); }
+  if (t==='is')    { _isDocs = null; _isDocsErr = ''; renderIsTab(); }
+  if (t==='in' && _isDocs === null) { isLoadDocs().then(function(){ try { renderInIsBox(); } catch(e){} }); }
 }
 
 // ══ LOCAL STORAGE ══
@@ -1363,15 +1364,25 @@ function removeQCTopic(i) {
 
 
 // ══════════════════════════════════════
-//  IS — Inspection Standard ของเคมีแต่ละตัว (เก็บที่รายการเคมี: isNo, isRev, isSpec, isUrl, isFileId/isFileName/isFileMime)
+//  IS — Inspection Standard ของเคมีแต่ละตัว: ผูกกับ "รหัสเอกสาร" ใน Doc Control (item.isDocCode เช่น APK-IS-PU-010)
+//  ไม่เก็บไฟล์เอง → ปุ่ม "ดู IS" เปิดฉบับ Rev. ล่าสุดที่เผยแพร่เสมอ และ Rev. ดึงจาก Doc Control อัตโนมัติ
 // ══════════════════════════════════════
-function _isHas(it){ return !!(it && (it.isFileId || it.isUrl)); }
+var _isDocs = null; // { code: {name, rev} } ของเอกสารประเภท IS จาก Doc Control (null = ยังโหลดไม่เสร็จ/ล้มเหลว)
+var _isDocsErr = '';
+function _isHas(it){ return !!(it && it.isDocCode); }
 function _isJs(v){ return String(v==null?'':v).replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
+function isLoadDocs(){
+  if (!window.DocsPanel || !DocsPanel.docsOfType) { _isDocsErr = 'โหลด docs-panel.js ไม่สำเร็จ'; return Promise.resolve(); }
+  return DocsPanel.docsOfType('IS').then(function(list){
+    _isDocs = {}; list.forEach(function(d){ _isDocs[d.code] = { name: d.name, rev: d.rev }; }); _isDocsErr = '';
+  }).catch(function(e){ _isDocsErr = 'ติดต่อ Doc Control ไม่ได้'; });
+}
+function _isRevTxt(code){ var d = _isDocs && _isDocs[code]; return d ? (d.rev ? 'Rev.'+d.rev : '') : ''; }
 function viewIs(itemId){
   var it = chemItems.find(function(c){ return String(c.id) === String(itemId); });
-  if (!it || !_isHas(it)) { showToast('in','เคมีนี้ยังไม่มีไฟล์ IS','err'); return; }
-  if (it.isFileId) openFileNode(it.isFileId, it.isFileName || (it.isNo||'IS'), null);
-  else window.open(it.isUrl, '_blank');
+  if (!_isHas(it)) { showToast('in','เคมีนี้ยังไม่ได้ผูก IS','err'); return; }
+  if (!window.DocsPanel) { showToast('in','เปิดตัวแสดงเอกสารไม่ได้','err'); return; }
+  DocsPanel.openCode(it.isDocCode);
 }
 function renderInIsBox(){
   var box = document.getElementById('inIsBox'); if (!box) return;
@@ -1379,106 +1390,63 @@ function renderInIsBox(){
   var it = chemItems.find(function(c){ return String(c.id) === String(id); });
   if (!it) { box.style.display = 'none'; box.innerHTML = ''; return; }
   box.style.display = 'block';
-  if (!(it.isNo || it.isSpec || _isHas(it))) {
-    box.innerHTML = '<div style="padding:8px 10px;border:1px dashed #cbd5e1;border-radius:8px;background:#f8fafc;font-size:11px;color:var(--text-muted);">📋 ยังไม่มี IS ของเคมีนี้ — เพิ่มได้ที่ tab IS</div>';
+  if (!_isHas(it)) {
+    box.innerHTML = '<div style="padding:8px 10px;border:1px dashed #cbd5e1;border-radius:8px;background:#f8fafc;font-size:11px;color:var(--text-muted);">📋 ยังไม่มี IS ของเคมีนี้ — ผู้ดูแลผูกได้ที่ tab IS</div>';
     return;
   }
-  box.innerHTML = '<div style="padding:8px 10px;border:1.5px solid #93c5fd;border-radius:8px;background:#eff6ff;font-size:11.5px;display:flex;gap:8px;align-items:flex-start;justify-content:space-between;">' +
-    '<div><div style="font-weight:700;color:#1e3a5f;">📋 มาตรฐานตรวจรับ '+_pu5esc(it.isNo||'IS')+(it.isRev?' · Rev.'+_pu5esc(it.isRev):'')+'</div>' +
-    (it.isSpec ? '<div style="margin-top:3px;white-space:pre-line;">'+_pu5esc(it.isSpec)+'</div>' : '') + '</div>' +
-    (_isHas(it) ? '<button type="button" onclick="viewIs(\''+_isJs(it.id)+'\')" style="flex-shrink:0;background:#1d4ed8;color:#fff;border:none;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:600;cursor:pointer;">📄 ดู IS</button>' : '') + '</div>';
+  var rev = _isRevTxt(it.isDocCode), nm = _isDocs && _isDocs[it.isDocCode] ? _isDocs[it.isDocCode].name : '';
+  box.innerHTML = '<div style="padding:8px 10px;border:1.5px solid #93c5fd;border-radius:8px;background:#eff6ff;font-size:11.5px;display:flex;gap:8px;align-items:center;justify-content:space-between;">' +
+    '<div><div style="font-weight:700;color:#1e3a5f;">📋 มาตรฐานตรวจรับ '+_pu5esc(it.isDocCode)+(rev?' · '+_pu5esc(rev):'')+'</div>' +
+    (nm ? '<div style="color:var(--text-muted);font-size:10.5px;">'+_pu5esc(nm)+'</div>' : '') + '</div>' +
+    '<button type="button" onclick="viewIs(\''+_isJs(it.id)+'\')" style="flex-shrink:0;background:#1d4ed8;color:#fff;border:none;border-radius:7px;padding:6px 10px;font-size:11px;font-weight:600;cursor:pointer;">📄 ดู IS</button></div>';
 }
 function renderIsTab(){
   var host = document.getElementById('isTable'); if (!host) return;
+  if (_isDocs === null && !_isDocsErr) { isLoadDocs().then(function(){ renderIsTab(); try { renderInIsBox(); } catch(e){} }); }
   var q = ((document.getElementById('isSearch')||{}).value||'').trim().toLowerCase();
   var onlyMiss = !!(document.getElementById('isOnlyMissing')||{}).checked;
   var isAdmin = currentRole === 'admin';
   var have = chemItems.filter(_isHas).length;
   var sm = document.getElementById('isSummary');
-  if (sm) sm.innerHTML = 'มี IS แล้ว <span style="color:#15803d;">'+have+'</span> / '+chemItems.length+' รายการ' + (chemItems.length-have ? ' · <span style="color:#dc2626;">ยังไม่มี '+(chemItems.length-have)+'</span>' : '');
+  if (sm) sm.innerHTML = 'ผูก IS แล้ว <span style="color:#15803d;">'+have+'</span> / '+chemItems.length+' รายการ' + (chemItems.length-have ? ' · <span style="color:#dc2626;">ยังไม่มี '+(chemItems.length-have)+'</span>' : '') +
+    (_isDocsErr ? ' · <span style="color:#dc2626;">'+_isDocsErr+'</span>' : (_isDocs===null ? ' · <span style="color:var(--text-muted);">กำลังโหลดรายการ IS จาก Doc Control…</span>' : ''));
   var th = 'style="background:#1e3a5f;color:#fff;padding:6px 5px;border:1px solid #cbd5e1;font-size:10px;white-space:nowrap;"';
-  var td = 'style="padding:5px;border:1px solid #e2e8f0;font-size:11px;vertical-align:top;"';
+  var td = 'style="padding:5px;border:1px solid #e2e8f0;font-size:11px;vertical-align:middle;"';
   var rows = chemItems.filter(function(it){
     if (onlyMiss && _isHas(it)) return false;
-    return !q || ((it.code||'')+' '+(it.name||'')+' '+(it.supplier||'')+' '+(it.isNo||'')).toLowerCase().indexOf(q) >= 0;
+    return !q || ((it.code||'')+' '+(it.name||'')+' '+(it.supplier||'')+' '+(it.isDocCode||'')).toLowerCase().indexOf(q) >= 0;
   });
-  var h = '<table style="border-collapse:collapse;min-width:100%;background:#fff;"><tr>' + ['รหัส','ชื่อเคมี','ผู้ขาย','เลขที่ IS','Rev.','สเปกหลัก','ไฟล์ IS',''].map(function(t){ return '<th '+th+'>'+t+'</th>'; }).join('') + '</tr>';
-  if (!rows.length) h += '<tr><td colspan="8" style="padding:16px;text-align:center;color:#94a3b8;border:1px solid #e2e8f0;">ไม่พบรายการ</td></tr>';
+  var h = '<table style="border-collapse:collapse;min-width:100%;background:#fff;"><tr>' + ['รหัส','ชื่อเคมี','ผู้ขาย','รหัสเอกสาร IS (Doc Control)','Rev. ล่าสุด','ไฟล์ IS'].map(function(t){ return '<th '+th+'>'+t+'</th>'; }).join('') + '</tr>';
+  if (!rows.length) h += '<tr><td colspan="6" style="padding:16px;text-align:center;color:#94a3b8;border:1px solid #e2e8f0;">ไม่พบรายการ</td></tr>';
   rows.forEach(function(it){
-    var has = _isHas(it);
+    var has = _isHas(it), cell;
+    if (isAdmin) {
+      var opts = '<option value="">— ยังไม่ผูก —</option>';
+      var codes = _isDocs ? Object.keys(_isDocs).sort() : [];
+      if (has && codes.indexOf(it.isDocCode) < 0) codes.push(it.isDocCode);
+      codes.forEach(function(c){
+        var nm = _isDocs && _isDocs[c] ? _isDocs[c].name : '(ไม่พบใน Doc Control)';
+        opts += '<option value="'+_pu5esc(c)+'"'+(c===it.isDocCode?' selected':'')+'>'+_pu5esc(c)+' — '+_pu5esc(nm)+'</option>';
+      });
+      cell = '<select onchange="isSetDoc(\''+_isJs(it.id)+'\',this.value)" style="font-size:11px;padding:4px;border:1px solid var(--border);border-radius:6px;max-width:260px;">'+opts+'</select>';
+    } else cell = _pu5esc(it.isDocCode||'');
+    var missing = has && _isDocs && !_isDocs[it.isDocCode];
     h += '<tr style="'+(has?'':'background:#f8fafc;')+'">' +
       '<td '+td+'>'+_pu5esc(it.code||'')+'</td><td '+td+'>'+_pu5esc(it.name||'')+'</td><td '+td+'>'+_pu5esc(it.supplier||'')+'</td>' +
-      '<td '+td+'>'+_pu5esc(it.isNo||'')+'</td><td '+td+'>'+_pu5esc(it.isRev||'')+'</td><td '+td+' style="white-space:pre-line;">'+_pu5esc(it.isSpec||'')+'</td>' +
-      '<td '+td+'>'+(has ? '<button onclick="viewIs(\''+_isJs(it.id)+'\')" style="background:#1d4ed8;color:#fff;border:none;border-radius:6px;padding:3px 9px;font-size:10.5px;cursor:pointer;">📄 ดู IS</button>' : '<span style="color:#94a3b8;">ยังไม่มี IS</span>')+'</td>' +
-      '<td '+td+'>'+(isAdmin ? '<button onclick="isOpenEdit(\''+_isJs(it.id)+'\')" style="background:#eff6ff;color:#1e40af;border:none;border-radius:6px;padding:3px 9px;font-size:10.5px;cursor:pointer;">แก้ไข</button>' : '')+'</td></tr>';
+      '<td '+td+'>'+cell+'</td><td '+td+' style="text-align:center;">'+_pu5esc(_isRevTxt(it.isDocCode))+'</td>' +
+      '<td '+td+'>'+(has && !missing ? '<button onclick="viewIs(\''+_isJs(it.id)+'\')" style="background:#1d4ed8;color:#fff;border:none;border-radius:6px;padding:3px 9px;font-size:10.5px;cursor:pointer;">📄 ดู IS</button>' : (missing ? '<span style="color:#dc2626;">ไม่พบใน Doc Control</span>' : '<span style="color:#94a3b8;">ยังไม่มี IS</span>'))+'</td></tr>';
   });
   host.innerHTML = h + '</table>';
 }
-var _isEd = null; // {id, isNo, isRev, isSpec, isUrl, isFileId, isFileName, isFileMime}
-function isOpenEdit(id){
+function isSetDoc(id, code){
   if (currentRole !== 'admin') return;
   var it = chemItems.find(function(c){ return String(c.id) === String(id); }); if (!it) return;
-  _isEd = { id: it.id, isNo: it.isNo||'', isRev: it.isRev||'', isSpec: it.isSpec||'', isUrl: it.isUrl||'', isFileId: it.isFileId||'', isFileName: it.isFileName||'', isFileMime: it.isFileMime||'' };
-  var m = document.getElementById('isEditModal');
-  if (!m) { m = document.createElement('div'); m.id = 'isEditModal'; m.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;align-items:center;justify-content:center;padding:14px;'; document.body.appendChild(m); }
-  var inp = 'style="width:100%;padding:8px;border:1.5px solid var(--border);border-radius:8px;font-size:12px;box-sizing:border-box;"';
-  m.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:520px;width:100%;max-height:90vh;overflow:auto;padding:16px;">' +
-    '<div style="font-weight:700;font-size:14px;margin-bottom:10px;">📋 IS — '+_pu5esc(it.code||'')+' '+_pu5esc(it.name||'')+'</div>' +
-    '<label style="font-size:11px;">เลขที่ IS</label><input id="isFNo" '+inp+' value="'+_pu5esc(_isEd.isNo)+'" placeholder="เช่น IS-PU-010">' +
-    '<label style="font-size:11px;display:block;margin-top:8px;">Rev.</label><input id="isFRev" '+inp+' value="'+_pu5esc(_isEd.isRev)+'" placeholder="เช่น 0">' +
-    '<label style="font-size:11px;display:block;margin-top:8px;">สเปกหลัก (แสดงในหน้ารับเข้า — พิมพ์ได้หลายบรรทัด)</label><textarea id="isFSpec" rows="3" '+inp+' placeholder="เช่น Specific Gravity 1.10 ± 0.002 (ดูจาก Cert)">'+_pu5esc(_isEd.isSpec)+'</textarea>' +
-    '<div style="margin-top:10px;padding:8px;border:1px solid var(--border);border-radius:8px;background:#f8fafc;">' +
-      '<div style="font-size:11px;font-weight:600;margin-bottom:4px;">ไฟล์ IS (เลือกอย่างใดอย่างหนึ่ง)</div>' +
-      '<div id="isFFileInfo" style="font-size:11px;margin-bottom:6px;"></div>' +
-      '<input type="file" id="isFFile" accept="application/pdf,image/*" style="display:none;" onchange="isPickFile()">' +
-      '<button type="button" onclick="document.getElementById(\'isFFile\').click()" style="font-size:11px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:#fff;cursor:pointer;">📎 แนบไฟล์ (PDF/รูป ≤ 8MB)</button> ' +
-      '<button type="button" onclick="isClearFile()" style="font-size:11px;padding:6px 10px;border:1px solid #fca5a5;border-radius:7px;background:#fff;color:#dc2626;cursor:pointer;">ลบไฟล์</button>' +
-      '<label style="font-size:11px;display:block;margin-top:8px;">หรือวางลิงก์ (Google Drive / ไฟล์ในโฟลเดอร์ GitHub เช่น is/C-001.pdf)</label><input id="isFUrl" '+inp+' value="'+_pu5esc(_isEd.isUrl)+'" placeholder="https://...">' +
-      '<div id="isFUpStatus" style="font-size:11px;color:var(--text-muted);margin-top:4px;"></div></div>' +
-    '<div style="display:flex;gap:8px;margin-top:12px;"><button onclick="isSaveEdit()" style="flex:1;padding:10px;border:none;border-radius:9px;background:#16a34a;color:#fff;font-weight:700;cursor:pointer;">บันทึก</button>' +
-    '<button onclick="isCloseEdit()" style="flex:1;padding:10px;border:1px solid var(--border);border-radius:9px;background:#fff;cursor:pointer;">ยกเลิก</button></div></div>';
-  m.style.display = 'flex';
-  isRefreshFileInfo();
-}
-function isRefreshFileInfo(){
-  var el = document.getElementById('isFFileInfo'); if (!el || !_isEd) return;
-  el.innerHTML = _isEd.isFileId ? '📄 ไฟล์ที่แนบไว้: <b>'+_pu5esc(_isEd.isFileName||'IS')+'</b>' : '<span style="color:var(--text-muted);">ยังไม่ได้แนบไฟล์</span>';
-}
-function isCloseEdit(){ var m = document.getElementById('isEditModal'); if (m) m.style.display = 'none'; _isEd = null; }
-function isClearFile(){ if (!_isEd) return; _isEd.isFileId = ''; _isEd.isFileName = ''; _isEd.isFileMime = ''; isRefreshFileInfo(); }
-function isPickFile(){
-  var inp = document.getElementById('isFFile'), file = inp.files[0], st = document.getElementById('isFUpStatus');
-  if (!file || !_isEd) return;
-  if (file.size > 8*1024*1024) { st.textContent = '❌ ไฟล์ใหญ่เกินไป (จำกัด 8MB)'; inp.value = ''; return; }
-  st.textContent = '⏳ กำลังอัปโหลด...';
-  fileToBase64(file).then(function(b64){
-    var fileId = 'cf_' + Date.now() + '_' + Math.random().toString(36).slice(2,7);
-    return fetch(FB_FILES_PATH + '/' + fileId + '.json', { method:'PUT', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ fileName: file.name, mime: file.type, data: b64, uploadedAt: new Date().toISOString(), kind: 'IS' }) })
-    .then(function(res){
-      if (!res.ok) throw new Error('upload failed');
-      if (_isEd) { _isEd.isFileId = fileId; _isEd.isFileName = file.name; _isEd.isFileMime = file.type; isRefreshFileInfo(); }
-      st.textContent = '✅ อัปโหลดแล้ว: ' + file.name + ' (กด "บันทึก" เพื่อยืนยัน)';
-    });
-  }).catch(function(e){ st.textContent = '❌ อัปโหลดไม่สำเร็จ: ' + e.message; }).finally(function(){ inp.value = ''; });
-}
-function isSaveEdit(){
-  if (!_isEd || currentRole !== 'admin') return;
-  var it = chemItems.find(function(c){ return String(c.id) === String(_isEd.id); }); if (!it) return;
-  var url = (document.getElementById('isFUrl').value || '').trim();
-  if (url && !/^https?:\/\//i.test(url) && url.indexOf('/') < 0 && url.indexOf('.') < 0) { alert('ลิงก์ไม่ถูกต้อง'); return; }
-  if (url && !/^https?:\/\//i.test(url)) url = url.replace(/^\.?\//, ''); // path ในโฟลเดอร์เดียวกับหน้านี้ เช่น is/C-001.pdf
-  it.isNo = document.getElementById('isFNo').value.trim();
-  it.isRev = document.getElementById('isFRev').value.trim();
-  it.isSpec = document.getElementById('isFSpec').value.trim();
-  it.isUrl = url;
-  it.isFileId = _isEd.isFileId; it.isFileName = _isEd.isFileName; it.isFileMime = _isEd.isFileMime;
+  it.isDocCode = code || '';
   it.isUpdated = new Date().toISOString().slice(0,10);
   saveLocal(); fbSave();
-  isCloseEdit(); renderIsTab(); try { renderInIsBox(); } catch(e){}
-  showToast('in','บันทึก IS แล้ว','ok');
+  renderIsTab(); try { renderInIsBox(); } catch(e){}
+  showToast('in', code ? 'ผูก IS แล้ว: '+code : 'ยกเลิกการผูก IS แล้ว', 'ok');
 }
-
 // ══ ผูก PO เพื่อเป็นข้อมูลอ้างอิงตอนตัดสินใจ "จัดส่งตรงเวลา" (หัวข้อ QC แบบกดเลือกเองด้านล่าง) ══
 // เดิมคำนวณผ่าน/ไม่ผ่านอัตโนมัติจากการเทียบวันที่ แต่ PO ที่ auto-generate จากระบบสั่งซื้ออัตโนมัติบางใบยังไม่มี dueDate
 // (รอผู้อนุมัติกรอก) หรือยังไม่ได้รับการอนุมัติตอนที่ของมาถึงจริง เทียบอัตโนมัติแล้วอาจตัดสินผิดได้ — เปลี่ยนเป็นให้คนตัดสินเองแทน

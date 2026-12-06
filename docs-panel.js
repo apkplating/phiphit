@@ -185,7 +185,34 @@
     return mount(place, box, opts);
   }
 
+  // เปิดเอกสารตามรหัสใน Doc Control (ฉบับ Rev. ล่าสุดที่เผยแพร่) — ใช้จากหน้าอื่น เช่น Chem Master > IS
+  function openCode(code, opts) {
+    opts = opts || {};
+    cur = { place: '', dept: opts.dept || DEFAULT_DEPT };
+    modal().style.display = 'flex';
+    lastList = null;
+    document.getElementById('dpBack').style.display = 'none';
+    document.getElementById('dpZoom').style.display = 'none';
+    setTitle(code);
+    msg('⏳ กำลังโหลด… / ဖွင့်နေသည်…');
+    load(true).then(function () {
+      var d = cache.master && cache.master[code];
+      if (!d) { msg('ไม่พบเอกสาร ' + esc(code) + ' ใน Doc Control'); return; }
+      if (!canView(d, cur.dept)) { msg('ไม่มีสิทธิ์ดูเอกสารนี้ หรือเอกสารถูกยกเลิกแล้ว'); return; }
+      openDoc(code);
+    }).catch(function (e) { msg('❌ ติดต่อ Doc Control ไม่ได้: ' + esc(e && e.message || e)); });
+  }
+  // รายการเอกสารตามประเภท (เช่น 'IS') ที่เผยแพร่แล้ว → Promise<[{code,name,rev}]>
+  function docsOfType(type, dept) {
+    return load(false).then(function () {
+      return Object.keys(cache.master || {}).filter(function (c) {
+        var d = cache.master[c]; return d && d.docType === type && canView(d, dept || DEFAULT_DEPT);
+      }).sort().map(function (c) { var d = cache.master[c]; return { code: c, name: d.docName || '', rev: revOf(d) }; });
+    });
+  }
+
   global.DocsPanel = {
+    openCode: openCode, docsOfType: docsOfType,
     PLACES: PLACES, mount: mount, mountTop: mountTop, open: open, close: function () { var m = document.getElementById('dpModal'); if (m) m.style.display = 'none'; },
     _zoom: function (d) { zoom = Math.max(100, Math.min(400, zoom + d)); document.querySelectorAll('#dpBody canvas').forEach(function (c) { c.style.width = zoom + '%'; }); },
     _openDoc: function (c) { openDoc(c, true); },
