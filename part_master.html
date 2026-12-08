@@ -961,7 +961,7 @@ function pmRenderRows(rows) {
     // น้ำหนัก/โม่ — โชว์อิสระเสมอ ไม่ขึ้นกับว่ากรอกไลน์แล้วหรือยัง (เดิมเคยผูกไว้กับ lineMain ทำให้ P/No ที่ยังไม่
     // ระบุไลน์ไม่โชว์ค่านี้เลยทั้งที่กรอกไว้แล้ว — แก้บั๊กนี้แล้ว)
     var drumCell = p.drumWeight
-      ? '<td style="font-family:\'IBM Plex Mono\',monospace;font-weight:600;color:#0891b2;">'+p.drumWeight.toFixed(2)+'</td>'
+      ? '<td style="font-family:\'IBM Plex Mono\',monospace;font-weight:600;color:#0891b2;">'+p.drumWeight.toFixed(2)+' <span style="font-weight:400;font-size:10px;color:var(--text-muted);">±'+PM_DRUM_TOL+'</span></td>'
       : '<td style="color:var(--text-muted);">–</td>';
     // จิ๊ก + ชิ้น/Rack — โชว์เป็นรายการทุกแถวที่กรอกไว้ (รองรับข้อมูลเก่าก่อนเปลี่ยนเป็น array ด้วย)
     var jigList = Array.isArray(p.jigConfigs) ? p.jigConfigs : [];
@@ -988,7 +988,7 @@ function pmRenderRows(rows) {
     var aCell = _ac
       ? '<td title="' + _ac.pcs.toFixed(0) + ' ชิ้น/โม่ × ' + p.areaDm2 + ' dm² = ' + _ac.area.toFixed(1) + ' dm² × ' + PM_J + ' A/dm²" style="font-family:\'IBM Plex Mono\',monospace;font-weight:700;">' + Math.round(_ac.amp) + '</td>'
       : '<td style="color:var(--text-muted);">–</td>';
-    var tCell = '<td style="font-family:\'IBM Plex Mono\',monospace;font-weight:600;">' + PM_PLATE_MIN + '</td>';
+    var tCell = '<td style="font-family:\'IBM Plex Mono\',monospace;font-weight:600;">' + PM_PLATE_MIN + ' <span style="font-weight:400;font-size:10px;color:var(--text-muted);">±' + PM_PLATE_TOL + '</span></td>';
     var lineCell = p.lineMain
       ? '<td style="white-space:nowrap;font-size:10px;"><span style="background:#dbeafe;color:#1e40af;padding:2px 6px;border-radius:6px;font-weight:700;">'+esc(p.lineMain)+'</span>'
         + (p.lineBackup ? ' <span style="background:#f1f5f9;color:#64748b;padding:2px 6px;border-radius:6px;" title="ไลน์สำรอง">+'+esc(p.lineBackup)+'</span>' : '')
@@ -1516,7 +1516,7 @@ async function pmRestore() {
 }
 
 // ── ไฟชุบโม่: V คงที่ 8, เวลาชุบคงที่ 55 นาที, A = พื้นที่รวมต่อโม่ × 0.8 A/dm² (ไม่เก็บลงฐานข้อมูล) ──
-var PM_VOLT = 8, PM_PLATE_MIN = 55;
+var PM_VOLT = 8, PM_PLATE_MIN = 55, PM_PLATE_TOL = 5, PM_DRUM_TOL = 1;   // เวลาชุบ 55±5 นาที, น้ำหนัก/โม่ ±1 กก.
 // ความหนาใช้เฉพาะค่าที่กำหนดใน Part Master (thickUm) — ไม่อ่านจาก Plating Type
 // เก็บเป็นข้อความตามที่คีย์ (เช่น ≥8, >5, 8-15) — แสดงตามที่คีย์, ค่าที่ใช้คำนวณ = ค่าต่ำสุด (min) ในข้อความ
 function pmThickNorm(v) { return String(v||'').trim().replace(/\s+/g,' ').replace(/>=/g,'≥').replace(/–|—/g,'-'); }
@@ -1566,13 +1566,13 @@ function pmPrintForm() {
         '<td>' + pmNum((Number(p.weightPerPc)||0)/1000, 4) + '</td>' +
         '<td>' + pmNum(ar, 3) + '</td>' +
         '<td>' + pmEsc(p.colors) + '</td>' +
-        '<td>' + pmNum(p.drumWeight, 1) + '</td>' +
+        '<td>' + (pmNum(p.drumWeight, 1) ? pmNum(p.drumWeight, 1) + '<br>±' + PM_DRUM_TOL : '') + '</td>' +
         '<td>' + (ac ? ac.area.toFixed(1) : '') + '</td>' +
         '<td>' + (jigPcs || '') + '</td>' +
         '<td>' + (jigArea ? jigArea.toFixed(1) : '') + '</td>' +
         '<td>' + amp + '</td>' +
         '<td>' + PM_VOLT + '</td>' +
-        '<td>' + PM_PLATE_MIN + '</td>' +
+        '<td>' + PM_PLATE_MIN + '<br>±' + PM_PLATE_TOL + '</td>' +
         '<td class="l">' + pmEsc(p.note) + '</td>' +
         '</tr>';
     }
@@ -1607,7 +1607,7 @@ function pmPrintForm() {
 }
 
 function exportCSV() {
-  var rows = [['P/No','ชื่อชิ้นงาน','ลูกค้า','สีที่ชุบ','ไลน์หลัก','ไลน์สำรอง','น้ำหนัก/โม่(kg)','จิ๊ก+ชิ้น/Rack','น้ำหนัก/ชิ้น(g)','Plating Type','พื้นที่(dm²)','ชุบหนา(µm)','V','A/โม่(@0.8A/dm²)','เวลาชุบ(min)','หมายเหตุ']];
+  var rows = [['P/No','ชื่อชิ้นงาน','ลูกค้า','สีที่ชุบ','ไลน์หลัก','ไลน์สำรอง','น้ำหนัก/โม่(kg ±'+PM_DRUM_TOL+')','จิ๊ก+ชิ้น/Rack','น้ำหนัก/ชิ้น(g)','Plating Type','พื้นที่(dm²)','ชุบหนา(µm)','V','A/โม่(@0.8A/dm²)','เวลาชุบ(min ±'+PM_PLATE_TOL+')','หมายเหตุ']];
   parts.forEach(function(p){
     var jigList = Array.isArray(p.jigConfigs) ? p.jigConfigs : [];
     if (!jigList.length && (p.jigSuggest || p.pcsPerRack)) jigList = [{jig:p.jigSuggest||'', pcsPerRack:p.pcsPerRack||''}];
