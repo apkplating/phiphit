@@ -62,6 +62,39 @@
     return b;
   }
   var dirtySince = 0;
+  function escH(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function errLine() {
+    return lastErr ? '<div style="font-size:12px;font-weight:600;margin-top:4px;opacity:.95;">สาเหตุล่าสุด: ' + escH(lastErr) + '</div>' : '';
+  }
+  // ── วินิจฉัย: จับผลตอบกลับของคำขอที่ล้มเหลวระหว่างส่งขึ้น NAS (ไม่เปลี่ยนพฤติกรรมการส่ง) ──
+  function hintFor(st) {
+    if (st === 413) return 'ข้อมูลใหญ่เกินที่ NAS รับได้';
+    if (st === 412) return 'ข้อมูลชนเวอร์ชัน (มีเครื่องอื่นเขียนพร้อมกัน)';
+    if (st === 401 || st === 403) return 'ไม่มีสิทธิ์เขียน';
+    if (st === 404) return 'ไม่พบ path นี้ใน NAS';
+    if (st >= 500) return 'NAS ทำงานผิดพลาด';
+    if (st === 400) return 'NAS ไม่รับรูปแบบข้อมูล';
+    return '';
+  }
+  function shortUrl(u) {
+    try { var x = new URL(String(u && u.url || u), location.href); return x.pathname + (x.search ? '?…' : ''); } catch (e) { return String(u).slice(0, 80); }
+  }
+  function withDiag(fn) {
+    var orig = g.fetch, diag = '';
+    if (typeof orig !== 'function') return fn().then(function (ok) { return { ok: ok, diag: '' }; });
+    g.fetch = function (u, o) {
+      var m = ((o && o.method) || (u && u.method) || 'GET').toUpperCase();
+      var size = (o && typeof o.body === 'string') ? ' ส่ง ' + Math.round(o.body.length / 1024) + ' KB' : '';
+      return orig.apply(this, arguments).then(function (r) {
+        if (!r.ok && /\.json/.test(String(u && u.url || u))) { var h = hintFor(r.status); diag = m + ' ' + shortUrl(u) + ' → HTTP ' + r.status + (h ? ' (' + h + ')' : '') + size; }
+        return r;
+      }, function (e) {
+        if (/\.json/.test(String(u && u.url || u))) diag = m + ' ' + shortUrl(u) + ' → ติดต่อ NAS ไม่ได้ (' + ((e && e.message) || e) + ')' + size;
+        throw e;
+      });
+    };
+    return Promise.resolve().then(fn).then(function (ok) { g.fetch = orig; return { ok: ok, diag: diag }; }, function (e) { g.fetch = orig; return { ok: false, diag: diag || String((e && e.message) || e) }; });
+  }
   function updateBar() {
     if (!cfg) return;
     var b = document.getElementById('nasSyncBar');
@@ -76,10 +109,10 @@
       } else if (isSoft()) {
         b.style.background = mins >= 10 ? '#b91c1c' : '#b45309';
         b.innerHTML = '⏳ รอส่งขึ้น NAS ' + pendingCount() + ' รายการ' + (mins >= 1 ? ' (ค้าง ' + mins + ' นาที)' : '') + ' — คีย์งานต่อได้ ระบบลองส่งเองเบื้องหลัง · ห้ามล้างข้อมูลเบราว์เซอร์ · ' +
-          '<button onclick="NasSync.retryNow()" style="margin-left:6px;padding:3px 10px;border-radius:8px;border:0;font-weight:700;cursor:pointer;">🔄 ส่งใหม่</button>';
+          '<button onclick="NasSync.retryNow()" style="margin-left:6px;padding:3px 10px;border-radius:8px;border:0;font-weight:700;cursor:pointer;">🔄 ส่งใหม่</button>' + errLine();
       } else {
         b.style.background = '#b91c1c';
-        b.textContent = '⚠️ ข้อมูลยังไม่ถูกส่งขึ้น NAS' + (mins >= 1 ? ' (ค้าง ' + mins + ' นาที)' : '') + ' — ห้ามปิดหน้านี้ และอย่าแจ้งว่าบันทึกแล้ว จนกว่าจะขึ้น "บันทึกขึ้น NAS สำเร็จ"';
+        b.innerHTML = '⚠️ ข้อมูลยังไม่ถูกส่งขึ้น NAS' + (mins >= 1 ? ' (ค้าง ' + mins + ' นาที)' : '') + ' — ห้ามปิดหน้านี้ และอย่าแจ้งว่าบันทึกแล้ว จนกว่าจะขึ้น "บันทึกขึ้น NAS สำเร็จ"' + errLine();
       }
       b.style.display = '';
     } else {
@@ -133,7 +166,12 @@
     for (var i = 0; i < keys.length; i++) {
       var k = keys[i], snap = dirty[k]; if (!snap) continue;
       var ok = false;
-      try { ok = await cfg.push(k); } catch (e) { ok = false; lastErr = String((e && e.message) || e); }
+      try {
+        var _d = await withDiag(function () { return cfg.push(k); });
+        ok = _d.ok;
+        if (ok !== true && _d.diag) lastErr = _d.diag;
+        else if (ok !== true && !lastErr) lastErr = 'ฟังก์ชันส่งข้อมูล (' + k + ') ตอบว่าไม่สำเร็จ โดยไม่มีรหัสจาก NAS';
+      } catch (e) { ok = false; lastErr = String((e && e.message) || e); }
       if (ok === true) {
         var cur = dirty[k];
         if (cur && cur.v === snap.v) delete dirty[k];                       // ไม่มีการเปลี่ยนซ้อนระหว่างส่ง → เคลียร์
@@ -141,6 +179,7 @@
       } else allOk = false;
     }
     persist();
+    if (allOk) lastErr = '';
     return allOk;
   }
   function flush() {
