@@ -696,7 +696,7 @@ if ('caches' in window) {
 
   <!-- Barrel list -->
   <div class="card">
-    <div class="card-label">รายรอบวันนี้ (<span id="barrelCount">0</span> รอบ)</div>
+    <div class="card-label">รายรอบวันนี้ (<span id="barrelCount">0</span> รอบ) <button type="button" id="staleChkBtn" onclick="staleCheck()" style="margin-left:8px;font-size:11px;padding:2px 8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;">🔍 ตรวจรอบค้างเก่า</button></div>
     <div class="barrel-list-wrap">
       <table class="barrel-table">
         <thead><tr>
@@ -1658,7 +1658,7 @@ function proLotSync(silent) {
         (wd < today ? '  ⚠️ ยังมีรอบค้างของวันนี้ที่ยังไม่บันทึกวัน — Pro Lot ' + lot : '');
     }
     if (changed && !silent && old && old !== lot) { try { showToast('entry', '📅 Pro Lot No. = ' + lot + ' (ตามรอบแรกที่ยังไม่บันทึก)', 'ok'); } catch (e) {} }
-    if (changed && old && old !== lot) { try { livePush(); } catch (e) {} }
+    if (changed && old && old !== lot && window._r1Touched) { try { livePush(); } catch (e) {} } // เครื่องที่ยังไม่ได้แก้รอบในรอบเปิดหน้านี้ ห้ามส่งขึ้น NAS เอง
   } catch (e) {}
 }
 
@@ -4669,7 +4669,48 @@ function updateLiveBanner(data) {
 
 var _livePushTimer = null;
 
+
+// ── ตรวจรอบค้างเก่า: เทียบรอบที่ยังไม่บันทึก (Pro Lot เป็นของวันก่อนหน้า) กับรายงานวันที่บันทึกแล้ว ──
+function _staleKey(r){ return [r.time||'', r.barrel||'', r.kg||0, r.pcs||0, r.jobId||r.manualBill||'', r.lotNo||''].join('|'); }
+function staleCheck() {
+  if (!(typeof _bbCanEdit === 'function' ? _bbCanEdit() : false)) { showToast('entry','🚫 เฉพาะผู้มีสิทธิ์แก้ไขเท่านั้น','err'); return; }
+  var today = isoDate(new Date());
+  var saved = {}, savedIds = {};
+  (dayRecords||[]).forEach(function(d){ (d.rows||[]).forEach(function(r){ saved[_staleKey(r)] = d.date||''; if (r.id!=null) savedIds[r.id] = d.date||''; }); });
+  var dup = [], other = [];
+  todayBarrels.forEach(function(r){
+    var d = proLotToIso(r.lotNo);
+    if (!d || d >= today) return;
+    var hit = (r.id!=null && savedIds[r.id]) || saved[_staleKey(r)];
+    (hit ? dup : other).push({ r: r, day: hit || '' });
+  });
+  var old = document.getElementById('staleModal'); if (old) old.remove();
+  var m = document.createElement('div'); m.id = 'staleModal';
+  m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:12px;';
+  function li(x){ return '<li>'+x.r.time+' · '+(x.r.barrel||'')+' · Pro Lot No '+(x.r.lotNo||'–')+' · '+(x.r.kg||0)+' kg'+(x.day?' <b style="color:#16a34a;">(มีในรายงาน '+x.day+')</b>':'')+'</li>'; }
+  m.innerHTML = '<div style="background:#fff;border-radius:12px;max-width:560px;width:100%;max-height:85vh;overflow:auto;padding:16px;font-family:\'IBM Plex Sans Thai\',sans-serif;font-size:13px;">'
+   + '<div style="font-weight:700;font-size:15px;margin-bottom:8px;">🔍 ตรวจรอบค้างเก่า</div>'
+   + (!dup.length && !other.length ? '<div>ไม่พบรอบค้างของวันก่อนหน้า ✅</div>' : '')
+   + (dup.length ? '<div style="margin-top:6px;"><b>ซ้ำกับรายงานที่บันทึกแล้ว ('+dup.length+' รอบ)</b> — ลบได้อย่างปลอดภัย<ul style="margin:4px 0 0 18px;">'+dup.map(li).join('')+'</ul></div>' : '')
+   + (other.length ? '<div style="margin-top:10px;"><b style="color:#c0392b;">ไม่พบในรายงานที่บันทึก ('+other.length+' รอบ)</b> — ระบบจะไม่ลบ ให้ตรวจเอง<ul style="margin:4px 0 0 18px;">'+other.map(li).join('')+'</ul></div>' : '')
+   + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">'
+   + (dup.length ? '<button type="button" id="staleDel" style="padding:6px 12px;border:0;border-radius:6px;background:#dc2626;color:#fff;cursor:pointer;">ลบเฉพาะที่ซ้ำ ('+dup.length+')</button>' : '')
+   + '<button type="button" id="staleClose" style="padding:6px 12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;">ปิด</button></div></div>';
+  document.body.appendChild(m);
+  document.getElementById('staleClose').onclick = function(){ m.remove(); };
+  var b = document.getElementById('staleDel');
+  if (b) b.onclick = function(){
+    if (!confirm('ลบ '+dup.length+' รอบที่ซ้ำกับรายงานที่บันทึกแล้ว?\n(รอบที่ไม่พบในรายงานจะไม่ถูกลบ)')) return;
+    var ids = {}; dup.forEach(function(x){ ids[x.r.id] = 1; });
+    todayBarrels = todayBarrels.filter(function(r){ return !ids[r.id]; });
+    try { localStorage.setItem('r1_todayBarrels', JSON.stringify(todayBarrels)); } catch(e){}
+    _localDirty = true; renderBarrels(); proLotSync(true); livePush();
+    m.remove(); showToast('entry','🗑️ ลบรอบซ้ำแล้ว '+dup.length+' รอบ','ok');
+  };
+}
+
 function livePush() {
+  window._r1Touched = true; // ผู้ใช้เพิ่ม/แก้/ลบรอบเองในเครื่องนี้
   NasSync.markDirty('live'); // จำทันทีว่ายังไม่ถึง NAS (ปิดหน้าตอนนี้ = เปิดใหม่จะส่งต่อให้ก่อนคีย์)
   if (_livePushTimer) clearTimeout(_livePushTimer);
   _livePushTimer = setTimeout(livePushNow, 300);
@@ -4697,6 +4738,16 @@ async function fbPushLive() {
   if (!fbIsConfigured()) return true;
   try {
     var base = getStoredFbUrl().replace(/\/+$/, '');
+    // กันเครื่องรอง: ถ้าเครื่องนี้ยังไม่ได้แก้รอบเอง (เช่น คิวค้างจากครั้งก่อน) และ NAS มีรอบที่ต่างจากในเครื่อง → ไม่ส่งทับ ให้รับจาก NAS แทน
+    if (!window._r1Touched) {
+      var cr = await fetch(base + '/live.json', { cache:'no-store' });
+      if (cr.ok) {
+        var cd = await cr.json();
+        var cIds = (cd && Array.isArray(cd.rows)) ? cd.rows.map(function(r){return r.id;}).join(',') : '';
+        var lIds = todayBarrels.map(function(r){return r.id;}).join(',');
+        if (cIds && cIds !== lIds) { console.warn('[R1] ข้ามการส่ง live: เครื่องนี้ยังไม่ได้แก้รอบ และ NAS มีข้อมูลต่างจากในเครื่อง'); return true; }
+      }
+    }
     var r1 = await fetch(base + '/live.json', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(liveData) });
     if (!r1.ok) { updateLiveIndicator(false); return false; }
     var r2 = await fetch(base + '/data/todayBarrels.json', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(todayBarrels) });
