@@ -573,6 +573,7 @@ function extractPartNo(partName) {
 
 async function loadActualOutput() {
   allBarrelData = {};
+  poDayRounds = {};
   var pathMap = { B1: '/plating-b1.json', B2: '/plating-b2.json', R1: '/plating-r1.json' };
   var today = isoDate(new Date());
 
@@ -629,6 +630,7 @@ async function loadActualOutput() {
           actualDiag[line].day.dates = dayRecords.slice(0, 6).map(function(d){ return d && d.date ? (d.date + ' (' + ((d.rows || d.barrels || []).length) + ' รอบ)') : '?'; });
           dayRecords.forEach(function(day, dayIdx) {
             if (!day || !day.date) return;
+            if (day.id != null) poDayRounds[line + '|' + day.id] = (day.rows || day.barrels || []).length || 0;
             // ถ้า live วันนี้มีข้อมูล → ข้าม dayRecord วันนี้ (ป้องกันนับซ้ำ)
             // (กันนับซ้ำทำที่ระดับ "รอบ" ด้านล่างด้วยรหัสรอบ ไม่ข้ามทั้งรายงาน — เพราะหลังบันทึกวันแล้วอาจมีรอบใหม่ค้างในข้อมูลสดของวันเดียวกัน)
             var shiftId = String(day.id || (day.date + '_' + dayIdx));
@@ -1969,6 +1971,8 @@ function editPO(id) {
 //  · ยกเลิกการผลิต: ติดธง cancelled ที่ใบสั่ง + บันทึกเหตุผลลง po-results ทันที — V4/V5/V6 จะไม่แสดงรายการนี้อีก
 // ══════════════════════════════════════════════
 var poResultsByDate = {};
+var poWaiting = {};   // key รายการที่ธงปิดวันมาแล้วแต่รายงานบน NAS ยังไม่ครบ → รอ ไม่ล็อกยอดที่อาจขาด
+var poDayRounds = {}; // line|dayId → จำนวนรอบในรายงานที่โหลดจาก NAS (ใช้ยืนยันว่าข้อมูลครบ)
 var PO_CANCEL_REASONS = [
   'ลูกค้าเลื่อน/ยกเลิกงาน', 'วัตถุดิบ/ชิ้นงานไม่พร้อม', 'เครื่องจักร/จิ๊ก/น้ำยามีปัญหา',
   'แผนผลิตเปลี่ยน/สลับงาน', 'สั่งผิด/สั่งซ้ำ', 'คุณภาพมีปัญหา (รอแก้ไข)', 'อื่นๆ (ระบุเอง)'
@@ -2025,9 +2029,16 @@ async function poFinalizeDays() {
         var mk = it.line === 'ALL' ? marker[Object.keys(marker)[0]] : (marker[it.line] || marker.ALLLINES);
         if (!mk) return;
         var key = poRKey(po, it), ex = resMap[key];
-        if (ex && date < today) return;   // วันที่ผ่านไปแล้ว และมีค่าที่เก็บไว้ = ล็อก ไม่คำนวณใหม่
+        // รายงานที่ธงอ้างถึงต้องมาถึง NAS ครบก่อน จึงจะสรุป (ธงเก่าที่ไม่มี dayId ข้ามการตรวจนี้)
+        var mkLine = it.line === 'ALL' ? Object.keys(marker)[0] : (marker[it.line] ? it.line : Object.keys(marker)[0]);
+        var dRounds = mk.dayId ? poDayRounds[mkLine + '|' + mk.dayId] : undefined;
+        if (!ex && mk.dayId && !(dRounds >= (mk.rounds || 0))) { poWaiting[key] = true; return; }   // สรุปครั้งแรกต้องรอรายงานครบก่อน
+        delete poWaiting[key];
+        // ค่าที่ล็อกแล้ว: คงไว้ เว้นแต่รายงานที่ใช้สรุปถูกแก้ (จำนวนรอบเปลี่ยน) → คำนวณใหม่เอง
+        var histEdited = !!(ex && ex.basisDayId && dRounds !== undefined && ex.basisRounds !== dRounds);
+        if (ex && date < today && !histEdited) return;
         var calc = calcActual(it.line, it.partNo, po.timestamp || (po.date ? po.date + ' 00:00' : ''), it.unit, it.qty, po.date);
-        var rec = poBuildResult(po, it, calc, { status: 'closed', closedAt: mk.closedAt || 0, closedBy: mk.by || '' });
+        var rec = poBuildResult(po, it, calc, { status: 'closed', closedAt: mk.closedAt || 0, closedBy: mk.by || '', confirmedAt: mk.confirmedAt || 0, basisDayId: mk.dayId || '', basisRounds: dRounds !== undefined ? dRounds : (mk.rounds || 0), recalcReason: histEdited ? 'รายงานถูกแก้หลังสรุป' : '' });
         if (ex && ex.status === 'closed' && ex.actual === rec.actual && ex.closedAt === rec.closedAt) return;
         patch[key] = rec;
       });
@@ -2202,7 +2213,7 @@ function renderPOList() {
       if (filterStatus === 'pending'   && status !== 'pending')   return;
       if (filterStatus === 'done'      && status !== 'done')      return;
       if (filterStatus === 'cancelled' && status !== 'cancelled') return;
-      rows.push({ po, it, actual, pct, status, frozen, missingWeight: calcRes.missingWeight });
+      rows.push({ po, it, actual, pct, status, frozen, waiting: (!frozen && !it.cancelled && !!poWaiting[poRKey(po, it)]), missingWeight: calcRes.missingWeight });
     });
   });
 
@@ -2217,8 +2228,8 @@ function renderPOList() {
     var statusTag = r.status === 'cancelled'
       ? '<span style="background:#fee2e2;color:#b91c1c;border-radius:99px;padding:3px 9px;font-size:11px;font-weight:700;">⛔ ยกเลิก ' + r.pct + '%</span>'
       : r.status === 'done'
-      ? '<span class="tag-done">✓ ครบแล้ว</span>' + (r.frozen ? '<div style="font-size:9px;color:#64748b;margin-top:2px;" title="สรุปเมื่อ ' + esc(poAckHM(r.frozen.snapAt)) + ' · ปิดวันโดย ' + esc(r.frozen.closedBy||'') + '">🔒 สรุปแล้ว</div>' : '')
-      : '<span class="tag-pending">⏳ ' + r.pct + '%</span>' + (r.frozen ? '<div style="font-size:9px;color:#64748b;margin-top:2px;" title="สรุปเมื่อ ' + esc(poAckHM(r.frozen.snapAt)) + ' · ปิดวันโดย ' + esc(r.frozen.closedBy||'') + '">🔒 สรุปแล้ว</div>' : '');
+      ? '<span class="tag-done">✓ ครบแล้ว</span>' + (r.frozen ? '<div style="font-size:9px;color:#64748b;margin-top:2px;" title="สรุปเมื่อ ' + esc(poAckHM(r.frozen.snapAt)) + ' · ปิดวันโดย ' + esc(r.frozen.closedBy||'') + (r.frozen.recalcReason ? ' · คำนวณใหม่: ' + esc(r.frozen.recalcReason) : '') + '">🔒 สรุปแล้ว ' + esc(poAckHM(r.frozen.snapAt)) + (r.frozen.basisRounds ? ' (' + r.frozen.basisRounds + ' รอบ)' : '') + '</div>' : (r.waiting ? '<div style="font-size:9px;color:#b45309;margin-top:2px;" title="ปิดวันแล้ว แต่รายงานบน NAS ยังไม่ครบ ระบบจะสรุปให้เองเมื่อข้อมูลมาถึง">⏳ รอข้อมูลจาก NAS</div>' : ''))
+      : '<span class="tag-pending">⏳ ' + r.pct + '%</span>' + (r.frozen ? '<div style="font-size:9px;color:#64748b;margin-top:2px;" title="สรุปเมื่อ ' + esc(poAckHM(r.frozen.snapAt)) + ' · ปิดวันโดย ' + esc(r.frozen.closedBy||'') + (r.frozen.recalcReason ? ' · คำนวณใหม่: ' + esc(r.frozen.recalcReason) : '') + '">🔒 สรุปแล้ว ' + esc(poAckHM(r.frozen.snapAt)) + (r.frozen.basisRounds ? ' (' + r.frozen.basisRounds + ' รอบ)' : '') + '</div>' : (r.waiting ? '<div style="font-size:9px;color:#b45309;margin-top:2px;" title="ปิดวันแล้ว แต่รายงานบน NAS ยังไม่ครบ ระบบจะสรุปให้เองเมื่อข้อมูลมาถึง">⏳ รอข้อมูลจาก NAS</div>' : ''));
     var canEdit = currentRole === 'admin' || currentRole === 'operator';
     var fmt = function(n){ return n.toLocaleString(undefined, {maximumFractionDigits:2}); };
     var weightWarn = r.missingWeight

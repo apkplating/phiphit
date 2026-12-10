@@ -11541,19 +11541,34 @@ function poMarkDayClosed(rec, line) {
     var ds = {}; ds[rec.date] = true;
     (rec.rows || rec.barrels || []).forEach(function(b) { var m = /^(\d{2})(\d{2})(\d{4})$/.exec(String(b && b.lotNo || '').trim()); if (m) ds[m[3] + '-' + m[2] + '-' + m[1]] = true; });
     Object.keys(ds).forEach(function(d) {
-      q.push({ date: d, line: line, by: rec.recorder || '', rounds: rec.barrels || (rec.rows || []).length || 0, closedAt: Date.now() });
+      q.push({ date: d, line: line, by: rec.recorder || '', rounds: (Array.isArray(rec.rows) ? rec.rows.length : (rec.barrels || 0)) || 0, dayId: rec.id || '', closedAt: Date.now() });
     });
     localStorage.setItem('po_dayclosed_pending', JSON.stringify(q.slice(-20)));
   } catch (e) {}
   poFlushDayClosed();
+}
+// ตรวจว่ารายงานวัน (รหัส dayId) ถึง NAS แล้ว และมีจำนวนรอบไม่น้อยกว่าที่บันทึก
+async function poDayOnNas(x) {
+  try {
+    var r = await fetch(fbDataUrl(), { cache: 'no-store' });
+    if (!r.ok) return false;
+    var d = await r.json(), arr = d && d.dayRecords;
+    arr = Array.isArray(arr) ? arr : (arr && typeof arr === 'object' ? Object.values(arr) : []);
+    var rec = arr.find(function (z) { return z && String(z.id) === String(x.dayId); });
+    if (!rec) return false;
+    var n = Array.isArray(rec.rows) ? rec.rows.length : (Array.isArray(rec.barrels) ? rec.barrels.length : 0);
+    return n >= (x.rounds || 0);
+  } catch (e) { return false; }
 }
 async function poFlushDayClosed() {
   var q = []; try { q = JSON.parse(localStorage.getItem('po_dayclosed_pending') || '[]'); } catch (e) {}
   if (!q.length) return;
   var left = [];
   for (var i = 0; i < q.length; i++) {
-    var x = q[i], body = {}; body[x.line] = { closedAt: x.closedAt, by: x.by, rounds: x.rounds, date: x.date };
+    var x = q[i], body = {}; body[x.line] = { closedAt: x.closedAt, by: x.by, rounds: x.rounds, date: x.date, dayId: x.dayId || '', confirmedAt: Date.now() };
     try {
+      // ปักธงปิดวันหลัง NAS มีรายงานวันนี้ครบแล้วเท่านั้น (กันหน้าใบสั่งผลิตสรุปยอดก่อนข้อมูลถึง NAS) — ธงเก่าที่ไม่มี dayId ส่งตามเดิม
+      if (x.dayId && !(await poDayOnNas(x))) { left.push(x); continue; }
       var r = await fetch('https://platingapp-92e21-c1346-default-rtdb.asia-southeast1.firebasedatabase.app/po-dayclosed-' + x.date + '.json', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       if (!r.ok) left.push(x);
     } catch (e) { left.push(x); }
