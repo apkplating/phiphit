@@ -264,7 +264,9 @@ if ('caches' in window) {
       </div>
       <div style="font-size:10px;color:var(--text-muted);margin:-6px 0 8px;">
         อัปเดตล่าสุด: <span id="lastRefreshTime">-</span> (ระบบดึงข้อมูลผลผลิตอัตโนมัติทุก 30 วิ) ·
-        <span style="color:var(--text-muted);">หมายเหตุ: % ผลิตจริงนับเฉพาะยอดที่ชุบ "วันเดียวกับที่สร้างใบสั่งผลิต" เท่านั้น — ถ้าผลิตไม่ครบภายในวันนั้น % จะค้างอยู่แบบนั้นตลอดไป (ไม่นับยอดที่ชุบในวันถัดไปเพิ่ม) เพื่อใช้ดูประสิทธิผลของแผนผลิตรายวัน</span>
+        <span style="color:var(--text-muted);">หมายเหตุ: % ผลิตจริงนับเฉพาะยอดที่ชุบ "วันทำงานเดียวกับที่สร้างใบสั่งผลิต (ตาม Pro Lot No — รอบหลังเที่ยงคืนนับรวม)" เท่านั้น — ถ้าผลิตไม่ครบภายในวันนั้น % จะค้างอยู่แบบนั้นตลอดไป (ไม่นับยอดที่ชุบในวันถัดไปเพิ่ม) เพื่อใช้ดูประสิทธิผลของแผนผลิตรายวัน</span>
+      
+        <button type="button" id="poRecalcBtn" class="btn btn-sm" style="display:none;margin-left:6px;" onclick="poRecalcDay()">🔄 สรุปยอดใหม่ (วันที่เลือก)</button>
       </div>
       <div style="overflow-x:auto;">
         <table>
@@ -423,6 +425,7 @@ function doLogin() {
       currentCanCancel = (currentRole === 'admin') || perms['production_order_pocancel'] === true;
       document.getElementById('userName').textContent =
         (currentRole === 'admin' ? '👑 Admin' : '✏️ Operator') + ' · ' + (user.name||'');
+      var _rb = document.getElementById('poRecalcBtn'); if (_rb) _rb.style.display = (currentRole === 'admin') ? '' : 'none';
       showApp();
     })
     .catch(function(e) {
@@ -603,6 +606,7 @@ async function loadActualOutput() {
                 date:    bDate,
                 time:    barrel.time || '00:00',
                 shiftId: 'live_' + bDate,
+                ts:      Number(barrel.id) || 0,
                 partNo:  pno,
                 pcs:     Number(barrel.pcs||0),
                 kg:      Number(barrel.kg||barrel.kgC||0)
@@ -639,6 +643,7 @@ async function loadActualOutput() {
                 date:    bDate,
                 time:    barrel.time || '00:00',
                 shiftId: shiftId,
+                ts:      Number(barrel.id) || 0,
                 partNo:  pno,
                 pcs:     Number(barrel.pcs||0),
                 kg:      Number(barrel.kg||barrel.kgC||0)
@@ -663,6 +668,23 @@ function getPartWeight(partNo) {
 // (ไม่ไปนับต่อในวันถัดไป แม้จะมีการชุบ P/No เดียวกันอีกในวันอื่น)
 // คืนค่า { actual, missingWeight } — missingWeight = true เมื่อไลน์รายงานคนละหน่วยกับ PO
 // และหา น้ำหนัก/ชิ้น ใน Part Master ไม่เจอ (แปลงหน่วยไม่ได้)
+// เวลาจริงของรอบ (ms) — รอบหลังเที่ยงคืนที่ Pro Lot No เป็นของวันก่อน มีเวลา "00:24" แต่เกิดหลังรอบ 18:xx ของวัน Pro Lot เดียวกัน
+// ใช้รหัสรอบ (= เวลา ณ ตอนกรอก) ช่วยตัดสินว่าเป็นวันเดียวกัน หรือเลยเที่ยงคืนมาแล้ว
+function _poLocalMs(dateStr, hm) {
+  var p = String(hm || '00:00').split(':'), d = new Date(String(dateStr || '').slice(0, 10) + 'T00:00:00');
+  if (isNaN(d.getTime())) return 0;
+  d.setHours(parseInt(p[0], 10) || 0, parseInt(p[1], 10) || 0, 0, 0);
+  return d.getTime();
+}
+function poRoundMs(b, poDate, poTimeHM) {
+  var m0 = _poLocalMs(b.date, b.time), m1 = m0 + 86400000;
+  if (!m0) return 0;
+  if (b.ts > 1e12) return Math.abs(b.ts - m1) < Math.abs(b.ts - m0) ? m1 : m0;
+  // ไม่มีรหัสรอบ (ข้อมูลเก่า): ถ้าใบสั่งออกช่วงบ่าย/ค่ำ แล้วรอบมีเวลาเช้ามืด (ก่อน 12:00) ของวันเดียวกัน → ถือว่าเลยเที่ยงคืน
+  if (b.date === poDate && String(b.time || '') < '12:00' && String(poTimeHM || '') >= '12:00') return m1;
+  return m0;
+}
+
 function calcActual(line, partNo, poTimestamp, unit, maxQty, poDate) {
   // poTimestamp = "YYYY-MM-DD HH:MM", poDate = "YYYY-MM-DD"
   // นับ barrel ที่ date === poDate (วันเดียวกัน) และ date+time >= poTimestamp เท่านั้น
@@ -678,9 +700,11 @@ function calcActual(line, partNo, poTimestamp, unit, maxQty, poDate) {
       if (b.partNo !== pno) return;
       if (poDate && b.date !== poDate) return; // คนละวันกับที่สั่ง → ไม่นับ (ล็อกยอดรายวัน)
       if (poTimestamp) {
-        var bDatetime = (b.date || '') + ' ' + (b.time || '00:00');
-        if (bDatetime < poTimestamp) return; // ก่อน PO timestamp → ไม่นับ
+        var _poMs = _poLocalMs(String(poTimestamp).slice(0, 10), String(poTimestamp).slice(11, 16));
+        var _bMs = poRoundMs(b, poDate, String(poTimestamp).slice(11, 16));
+        if (_poMs && _bMs && _bMs < _poMs) return; // ก่อน PO timestamp → ไม่นับ
       }
+      b = Object.assign({}, b, { _ms: poRoundMs(b, poDate, String(poTimestamp || '').slice(11, 16)) });
       relevant.push(b);
     });
   });
@@ -693,8 +717,9 @@ function calcActual(line, partNo, poTimestamp, unit, maxQty, poDate) {
   var groupOrder = [];
   relevant.forEach(function(b) {
     var gk = b.shiftId || b.date || 'unknown';
+    if (groupMap[gk] && b._ms && b._ms < groupMap[gk].firstDatetime) groupMap[gk].firstDatetime = b._ms;
     if (!groupMap[gk]) {
-      groupMap[gk] = { firstDatetime: (b.date||'') + ' ' + (b.time||'00:00'), total: 0 };
+      groupMap[gk] = { firstDatetime: b._ms || 0, total: 0 };
       groupOrder.push(gk);
     }
     var val = 0;
@@ -2009,6 +2034,38 @@ async function poFinalizeDays() {
     });
     if (Object.keys(patch).length) await poPatchResults(date, patch);
   }
+}
+// ผู้ดูแล: คำนวณยอดที่ "สรุปแล้ว" ของวันที่เลือกใหม่ (ใช้เมื่อกฎการนับถูกแก้ และค่าที่ล็อกไว้เดิมคลาดเคลื่อน)
+// แก้เฉพาะรายการที่มีผลสรุปเดิมอยู่แล้ว (ไม่สร้างผลสรุปใหม่ให้วันที่ยังไม่ปิด) และเก็บผู้ปิด/เวลาปิดเดิมไว้
+async function poRecalcDay() {
+  if (currentRole !== 'admin') { alert('เฉพาะผู้ดูแล'); return; }
+  var allChecked = (document.getElementById('filterDateAll') || {}).checked;
+  var dv = (document.getElementById('filterDateValue') || {}).value || '';
+  if (allChecked || !dv) { alert('เลือกวันที่ในตัวกรองก่อน (ไม่ติ๊ก "ทุกวัน")'); return; }
+  if (!confirm('สรุปยอดใหม่ของใบสั่งวันที่ ' + dv + ' ?\n(เฉพาะรายการที่สรุปแล้ว — ค่าเดิมจะถูกแทนที่ด้วยยอดที่นับใหม่)')) return;
+  var btn = document.getElementById('poRecalcBtn'); if (btn) { btn.disabled = true; btn.textContent = 'กำลังคำนวณ...'; }
+  try {
+    await loadActualOutput();
+    var cur = (await poFetchNode('po-results-' + dv)) || {};
+    poResultsByDate[dv] = cur;
+    var patch = {}, n = 0, changed = [];
+    poOrders.forEach(function(po) {
+      if (po.date !== dv) return;
+      (po.items || []).forEach(function(it) {
+        if (it.cancelled || !it.qty) return;
+        var key = poRKey(po, it), ex = cur[key];
+        if (!ex || ex.status !== 'closed') return;
+        var calc = calcActual(it.line, it.partNo, po.timestamp || (po.date ? po.date + ' 00:00' : ''), it.unit, it.qty, po.date);
+        var rec = poBuildResult(po, it, calc, { status: 'closed', closedAt: ex.closedAt || 0, closedBy: ex.closedBy || '', recalcAt: Date.now(), recalcBy: currentUserName || '' });
+        if (ex.actual !== rec.actual) changed.push(String(it.partNo).toUpperCase() + ' ' + ex.actual + ' → ' + rec.actual);
+        patch[key] = rec; n++;
+      });
+    });
+    if (n) { var ok = await poPatchResults(dv, patch); if (!ok) { alert('บันทึกขึ้น NAS ไม่สำเร็จ'); return; } }
+    renderPOList();
+    alert('สรุปใหม่ ' + n + ' รายการ' + (changed.length ? '\n\nที่ยอดเปลี่ยน:\n' + changed.join('\n') : '\n(ยอดไม่เปลี่ยน)'));
+  } catch (e) { alert('ผิดพลาด: ' + (e && e.message || e)); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = '🔄 สรุปยอดใหม่ (วันที่เลือก)'; } }
 }
 async function loadPoResults() {
   var dates = [];
