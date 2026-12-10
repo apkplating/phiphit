@@ -245,6 +245,7 @@ if ('caches' in window) {
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button onclick="manualRefresh()" id="refreshBtn" class="btn btn-outline btn-sm" style="width:auto;margin:0;padding:5px 10px;">🔄 รีเฟรชผลผลิต</button>
           <input type="date" id="filterDateValue" onchange="renderPOList()" style="font-size:11px;padding:5px 8px;border:1px solid var(--border);border-radius:6px;width:auto;background:#fff;">
+          <span id="filterDateLabel" style="font-size:11px;font-weight:700;color:#1d4ed8;align-self:center;white-space:nowrap;"></span>
           <label style="font-size:11px;display:flex;align-items:center;gap:4px;color:var(--text-mid);white-space:nowrap;">
             <input type="checkbox" id="filterDateAll" onchange="toggleFilterDateAll()"> ทุกวัน
           </label>
@@ -2189,6 +2190,28 @@ function toggleFilterDateAll() {
   renderPOList();
 }
 
+// รูปแบบวันที่อ่านง่าย (ไทย วัน/เดือน/ปี) — ค่าที่เก็บในระบบยังเป็น YYYY-MM-DD เหมือนเดิม
+var PO_TH_MON = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+var PO_TH_DOW = ['อา.','จ.','อ.','พ.','พฤ.','ศ.','ส.'];
+function poThDate(iso, shortYear) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+  if (!m) return iso || '';
+  var be = Number(m[1]) + 543;
+  return Number(m[3]) + ' ' + PO_TH_MON[Number(m[2]) - 1] + ' ' + (shortYear ? String(be).slice(-2) : be);
+}
+function poThDateTime(ts) {   // "2026-12-09 18:21" → "9 ธ.ค. 69 18:21"
+  var m = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?/.exec(ts || '');
+  return m ? poThDate(m[1], true) + (m[2] ? ' ' + m[2] : '') : (ts || '');
+}
+function poUpdateDateLabel() {
+  var el = document.getElementById('filterDateLabel'); if (!el) return;
+  var all = (document.getElementById('filterDateAll') || {}).checked;
+  var dv = (document.getElementById('filterDateValue') || {}).value || '';
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dv);
+  if (all || !m) { el.textContent = all ? 'ทุกวัน' : ''; return; }
+  var dow = PO_TH_DOW[new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay()];
+  el.textContent = dow + ' ' + poThDate(dv) + ' · Pro Lot ' + m[3] + m[2] + m[1];
+}
 // ป้ายสถานะการบันทึก NAS ของผลสรุปใบสั่ง
 // "(NAS)" แสดงเมื่อหน้านี้เห็นรายงานวันนั้นบน NAS จริงในการโหลดครั้งนี้ (poDayRounds): ตรงรหัสรายงาน หรือ (ข้อมูลเก่าไม่มีรหัส) รายงานที่เวลาบันทึกห่างจากเวลาปิดวัน ≤ 2 นาที
 function poNasSeen(f, line) {
@@ -2226,6 +2249,7 @@ function renderPOList() {
   var filterStatus = (document.getElementById('filterStatus')||{}).value||'';
   var filterDateAll = (document.getElementById('filterDateAll')||{}).checked;
   var filterDateValue = (document.getElementById('filterDateValue')||{}).value||'';
+  poUpdateDateLabel();
 
   // แตก PO items ออกมาเป็นแถวๆ
   var rows = [];
@@ -2288,7 +2312,7 @@ function renderPOList() {
       ackInfo = '<div style="font-size:9px;color:var(--red);margin-top:2px;">⏳ ยังไม่มีผู้รับทราบ</div>';
     }
     return '<tr' + (r.status === 'cancelled' ? ' style="opacity:.62;background:#fef2f2;"' : '') + '>' +
-      '<td style="white-space:nowrap;font-size:11px;">' + esc(r.po.timestamp || r.po.date) + '</td>' +
+      '<td style="white-space:nowrap;font-size:11px;">' + esc(poThDateTime(r.po.timestamp || r.po.date)) + '</td>' +
       '<td>' + esc(r.it.customer) + '</td>' +
       '<td style="font-family:\'IBM Plex Mono\',monospace;font-size:11px;">' + esc(r.it.partNo) +
         (r.it.bill ? '<div style="font-family:inherit;font-size:9px;color:var(--text-muted);">บิล: '+esc(r.it.bill)+'</div>' : '') +
