@@ -2189,20 +2189,34 @@ function toggleFilterDateAll() {
   renderPOList();
 }
 
-// ป้ายสถานะการบันทึก NAS ของผลสรุปใบสั่ง (แสดง ✅ เฉพาะเมื่อมีหลักฐาน: รหัสรายงาน + จำนวนรอบที่ตรวจกับ NAS แล้ว)
+// ป้ายสถานะการบันทึก NAS ของผลสรุปใบสั่ง
+// "(NAS)" แสดงเมื่อหน้านี้เห็นรายงานวันนั้นบน NAS จริงในการโหลดครั้งนี้ (poDayRounds): ตรงรหัสรายงาน หรือ (ข้อมูลเก่าไม่มีรหัส) รายงานที่เวลาบันทึกห่างจากเวลาปิดวัน ≤ 2 นาที
+function poNasSeen(f, line) {
+  if (f.basisDayId && poDayRounds[line + '|' + f.basisDayId] !== undefined) return poDayRounds[line + '|' + f.basisDayId] || 0;
+  var t = f.closedAt;
+  if (!(t > 1e12)) return 0;
+  var best = 0, pre = line + '|';
+  Object.keys(poDayRounds).forEach(function(k) {
+    if (k.indexOf(pre) !== 0) return;
+    if (Math.abs(Number(k.slice(pre.length)) - t) <= 120000) best = poDayRounds[k] || 0;
+  });
+  return best;
+}
 function poStatusHtml(r) {
   var f = r.frozen;
   if (f) {
     var closeHM = poAckHM(f.closedAt || f.snapAt), calcHM = poAckHM(f.snapAt);
-    var tip = 'ค่านี้ถูกล็อกแล้ว · กดบันทึกวันเมื่อ ' + closeHM + ' · ปิดวันโดย ' + (f.closedBy || '-') + ' · คำนวณยอดเมื่อ ' + calcHM + (f.recalcReason ? ' · คำนวณใหม่: ' + f.recalcReason : '');
-    if (f.recalcReason) return '<div style="font-size:9px;color:#1d4ed8;margin-top:2px;" title="' + esc(tip) + '">🔄 คำนวณใหม่ ' + esc(calcHM) + ' (รายงานถูกแก้)</div>';
-    if (f.basisDayId && f.basisRounds) return '<div style="font-size:9px;color:#15803d;margin-top:2px;" title="' + esc(tip) + '">✅ บันทึก NAS แล้ว ' + esc(closeHM) + ' (' + f.basisRounds + ' รอบ)</div>';
-    return '<div style="font-size:9px;color:#64748b;margin-top:2px;" title="' + esc(tip) + '">ปิดวัน ' + esc(closeHM) + (f.basisRounds ? ' (' + f.basisRounds + ' รอบ)' : '') + '</div>';
+    var seen = poNasSeen(f, r.it.line);
+    var tip = 'ค่านี้ถูกล็อกแล้ว · กดบันทึกวันเมื่อ ' + closeHM + ' · ปิดวันโดย ' + (f.closedBy || '-') + ' · คำนวณยอดเมื่อ ' + calcHM + (seen ? ' · รายงานบน NAS ' + seen + ' รอบ' : ' · ยังไม่พบรายงานวันนี้บน NAS ในการโหลดครั้งนี้') + (f.recalcReason ? ' · คำนวณใหม่: ' + f.recalcReason : '');
+    var nas = seen ? ' (NAS)' : '';
+    var col = seen ? '#15803d' : '#64748b';
+    if (f.recalcReason) return '<div style="font-size:9px;color:#1d4ed8;margin-top:2px;" title="' + esc(tip) + '">คำนวณใหม่ ' + esc(calcHM) + ' (รายงานถูกแก้)' + nas + '</div>';
+    return '<div style="font-size:9px;color:' + col + ';margin-top:2px;" title="' + esc(tip) + '">ปิดวัน ' + esc(closeHM) + nas + '</div>';
   }
   if (r.waiting) {
     var since = poWaiting[poRKey(r.po, r.it)], mins = since > 1e12 ? Math.floor((Date.now() - since) / 60000) : 0;
     if (mins >= 15) return '<div style="font-size:9px;color:#b91c1c;margin-top:2px;" title="ปิดวันแล้วแต่รายงานบน NAS ยังไม่ครบ — ตรวจแถบรอส่ง NAS ที่เครื่องหน้างาน">⚠️ NAS ยังไม่ครบ (รอ ' + mins + ' นาที)</div>';
-    return '<div style="font-size:9px;color:#b45309;margin-top:2px;" title="ปิดวันแล้ว แต่รายงานบน NAS ยังไม่ครบ ระบบจะสรุปให้เองเมื่อข้อมูลมาถึง">⏳ รอข้อมูลจาก NAS</div>';
+    return '<div style="font-size:9px;color:#b45309;margin-top:2px;" title="ปิดวันแล้ว แต่รายงานบน NAS ยังไม่ครบ ระบบจะสรุปให้เองเมื่อข้อมูลมาถึง">รอข้อมูลจาก NAS…</div>';
   }
   return '';
 }
@@ -2246,7 +2260,7 @@ function renderPOList() {
       ? '<span style="background:#fee2e2;color:#b91c1c;border-radius:99px;padding:3px 9px;font-size:11px;font-weight:700;">⛔ ยกเลิก ' + r.pct + '%</span>'
       : r.status === 'done'
       ? '<span class="tag-done">✓ ครบแล้ว</span>' + poStatusHtml(r)
-      : '<span class="tag-pending">⏳ ' + r.pct + '%</span>' + poStatusHtml(r);
+      : '<span class="tag-pending">' + r.pct + '%</span>' + poStatusHtml(r);
     var canEdit = currentRole === 'admin' || currentRole === 'operator';
     var fmt = function(n){ return n.toLocaleString(undefined, {maximumFractionDigits:2}); };
     var weightWarn = r.missingWeight
