@@ -244,8 +244,11 @@ if ('caches' in window) {
         <h3>📜 ใบสั่งผลิตทั้งหมด</h3>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button onclick="manualRefresh()" id="refreshBtn" class="btn btn-outline btn-sm" style="width:auto;margin:0;padding:5px 10px;">🔄 รีเฟรชผลผลิต</button>
-          <input type="date" id="filterDateValue" onchange="renderPOList()" style="font-size:11px;padding:5px 8px;border:1px solid var(--border);border-radius:6px;width:auto;background:#fff;">
-          <span id="filterDateLabel" style="font-size:11px;font-weight:700;color:#1d4ed8;align-self:center;white-space:nowrap;"></span>
+          <span style="display:inline-flex;align-items:center;gap:2px;position:relative;">
+            <input type="text" id="filterDateText" inputmode="numeric" maxlength="10" placeholder="วว/ดด/ปปปป" onchange="poDateTextChanged()" style="font-size:11px;padding:5px 8px;border:1px solid var(--border);border-radius:6px;width:92px;background:#fff;text-align:center;">
+            <button type="button" id="filterDatePickBtn" onclick="poOpenDatePicker()" title="เลือกจากปฏิทิน" style="font-size:13px;padding:3px 7px;border:1px solid var(--border);border-radius:6px;background:#fff;cursor:pointer;">📅</button>
+            <input type="date" id="filterDateValue" onchange="renderPOList()" tabindex="-1" aria-hidden="true" style="position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0;">
+          </span>
           <label style="font-size:11px;display:flex;align-items:center;gap:4px;color:var(--text-mid);white-space:nowrap;">
             <input type="checkbox" id="filterDateAll" onchange="toggleFilterDateAll()"> ทุกวัน
           </label>
@@ -2203,14 +2206,36 @@ function poThDateTime(ts) {   // "2026-12-09 18:21" → "9 ธ.ค. 69 18:21"
   var m = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?/.exec(ts || '');
   return m ? poThDate(m[1], true) + (m[2] ? ' ' + m[2] : '') : (ts || '');
 }
-function poUpdateDateLabel() {
-  var el = document.getElementById('filterDateLabel'); if (!el) return;
-  var all = (document.getElementById('filterDateAll') || {}).checked;
-  var dv = (document.getElementById('filterDateValue') || {}).value || '';
-  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dv);
-  if (all || !m) { el.textContent = all ? 'ทุกวัน' : ''; return; }
-  var dow = PO_TH_DOW[new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay()];
-  el.textContent = dow + ' ' + poThDate(dv) + ' · Pro Lot ' + m[3] + m[2] + m[1];
+// ช่องวันที่แสดง วว/ดด/ปปปป (ค.ศ.) — ค่าจริงยังเก็บใน input date ที่ซ่อนไว้เป็น YYYY-MM-DD
+function poSyncDateText() {
+  var t = document.getElementById('filterDateText'), h = document.getElementById('filterDateValue'), b = document.getElementById('filterDatePickBtn');
+  if (!t || !h) return;
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(h.value || '');
+  t.value = m ? m[3] + '/' + m[2] + '/' + m[1] : '';
+  t.disabled = !!h.disabled; if (b) b.disabled = !!h.disabled;
+  if (m) {
+    var dow = PO_TH_DOW[new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay()];
+    t.title = dow + ' ' + poThDate(h.value) + ' · Pro Lot ' + m[3] + m[2] + m[1];
+  }
+}
+function poDateTextChanged() {
+  var t = document.getElementById('filterDateText'), h = document.getElementById('filterDateValue');
+  var m = /^\s*(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})\s*$/.exec(t.value || '');
+  if (m) {
+    var d = Number(m[1]), mo = Number(m[2]), y = Number(m[3]);
+    if (y < 100) y += 2000; else if (y > 2400) y -= 543;   // พิมพ์ พ.ศ. ก็แปลงให้
+    var dt = new Date(y, mo - 1, d);
+    if (dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d) {
+      h.value = y + '-' + ('0' + mo).slice(-2) + '-' + ('0' + d).slice(-2);
+      renderPOList(); return;
+    }
+  }
+  poSyncDateText();   // พิมพ์ไม่ถูกรูปแบบ → คืนค่าเดิม
+}
+function poOpenDatePicker() {
+  var h = document.getElementById('filterDateValue');
+  if (!h || h.disabled) return;
+  try { h.showPicker(); } catch (e) { h.focus(); h.click(); }
 }
 // ป้ายสถานะการบันทึก NAS ของผลสรุปใบสั่ง
 // "(NAS)" แสดงเมื่อหน้านี้เห็นรายงานวันนั้นบน NAS จริงในการโหลดครั้งนี้ (poDayRounds): ตรงรหัสรายงาน หรือ (ข้อมูลเก่าไม่มีรหัส) รายงานที่เวลาบันทึกห่างจากเวลาปิดวัน ≤ 2 นาที
@@ -2249,7 +2274,7 @@ function renderPOList() {
   var filterStatus = (document.getElementById('filterStatus')||{}).value||'';
   var filterDateAll = (document.getElementById('filterDateAll')||{}).checked;
   var filterDateValue = (document.getElementById('filterDateValue')||{}).value||'';
-  poUpdateDateLabel();
+  poSyncDateText();
 
   // แตก PO items ออกมาเป็นแถวๆ
   var rows = [];
