@@ -2032,7 +2032,7 @@ async function poFinalizeDays() {
         // รายงานที่ธงอ้างถึงต้องมาถึง NAS ครบก่อน จึงจะสรุป (ธงเก่าที่ไม่มี dayId ข้ามการตรวจนี้)
         var mkLine = it.line === 'ALL' ? Object.keys(marker)[0] : (marker[it.line] ? it.line : Object.keys(marker)[0]);
         var dRounds = mk.dayId ? poDayRounds[mkLine + '|' + mk.dayId] : undefined;
-        if (!ex && mk.dayId && !(dRounds >= (mk.rounds || 0))) { poWaiting[key] = true; return; }   // สรุปครั้งแรกต้องรอรายงานครบก่อน
+        if (!ex && mk.dayId && !(dRounds >= (mk.rounds || 0))) { poWaiting[key] = mk.closedAt || Date.now(); return; }   // สรุปครั้งแรกต้องรอรายงานครบก่อน
         delete poWaiting[key];
         // ค่าที่ล็อกแล้ว: คงไว้ เว้นแต่รายงานที่ใช้สรุปถูกแก้ (จำนวนรอบเปลี่ยน) → คำนวณใหม่เอง
         var histEdited = !!(ex && ex.basisDayId && dRounds !== undefined && ex.basisRounds !== dRounds);
@@ -2189,6 +2189,23 @@ function toggleFilterDateAll() {
   renderPOList();
 }
 
+// ป้ายสถานะการบันทึก NAS ของผลสรุปใบสั่ง (แสดง ✅ เฉพาะเมื่อมีหลักฐาน: รหัสรายงาน + จำนวนรอบที่ตรวจกับ NAS แล้ว)
+function poStatusHtml(r) {
+  var f = r.frozen;
+  if (f) {
+    var closeHM = poAckHM(f.closedAt || f.snapAt), calcHM = poAckHM(f.snapAt);
+    var tip = 'ค่านี้ถูกล็อกแล้ว · กดบันทึกวันเมื่อ ' + closeHM + ' · ปิดวันโดย ' + (f.closedBy || '-') + ' · คำนวณยอดเมื่อ ' + calcHM + (f.recalcReason ? ' · คำนวณใหม่: ' + f.recalcReason : '');
+    if (f.recalcReason) return '<div style="font-size:9px;color:#1d4ed8;margin-top:2px;" title="' + esc(tip) + '">🔄 คำนวณใหม่ ' + esc(calcHM) + ' (รายงานถูกแก้)</div>';
+    if (f.basisDayId && f.basisRounds) return '<div style="font-size:9px;color:#15803d;margin-top:2px;" title="' + esc(tip) + '">✅ บันทึก NAS แล้ว ' + esc(closeHM) + ' (' + f.basisRounds + ' รอบ)</div>';
+    return '<div style="font-size:9px;color:#64748b;margin-top:2px;" title="' + esc(tip) + '">ปิดวัน ' + esc(closeHM) + (f.basisRounds ? ' (' + f.basisRounds + ' รอบ)' : '') + '</div>';
+  }
+  if (r.waiting) {
+    var since = poWaiting[poRKey(r.po, r.it)], mins = since > 1e12 ? Math.floor((Date.now() - since) / 60000) : 0;
+    if (mins >= 15) return '<div style="font-size:9px;color:#b91c1c;margin-top:2px;" title="ปิดวันแล้วแต่รายงานบน NAS ยังไม่ครบ — ตรวจแถบรอส่ง NAS ที่เครื่องหน้างาน">⚠️ NAS ยังไม่ครบ (รอ ' + mins + ' นาที)</div>';
+    return '<div style="font-size:9px;color:#b45309;margin-top:2px;" title="ปิดวันแล้ว แต่รายงานบน NAS ยังไม่ครบ ระบบจะสรุปให้เองเมื่อข้อมูลมาถึง">⏳ รอข้อมูลจาก NAS</div>';
+  }
+  return '';
+}
 function renderPOList() {
   var body = document.getElementById('poListBody');
   var filterLine   = (document.getElementById('filterLine')||{}).value||'';
@@ -2228,8 +2245,8 @@ function renderPOList() {
     var statusTag = r.status === 'cancelled'
       ? '<span style="background:#fee2e2;color:#b91c1c;border-radius:99px;padding:3px 9px;font-size:11px;font-weight:700;">⛔ ยกเลิก ' + r.pct + '%</span>'
       : r.status === 'done'
-      ? '<span class="tag-done">✓ ครบแล้ว</span>' + (r.frozen ? '<div style="font-size:9px;color:#64748b;margin-top:2px;" title="กดบันทึกวันเมื่อ ' + esc(poAckHM(r.frozen.closedAt || r.frozen.snapAt)) + ' · ปิดวันโดย ' + esc(r.frozen.closedBy||'') + ' · คำนวณยอดเมื่อ ' + esc(poAckHM(r.frozen.snapAt)) + (r.frozen.recalcReason ? ' · คำนวณใหม่: ' + esc(r.frozen.recalcReason) : '') + '">🔒 ปิดวัน ' + esc(poAckHM(r.frozen.closedAt || r.frozen.snapAt)) + (r.frozen.basisRounds ? ' (' + r.frozen.basisRounds + ' รอบ)' : '') + '</div>' : (r.waiting ? '<div style="font-size:9px;color:#b45309;margin-top:2px;" title="ปิดวันแล้ว แต่รายงานบน NAS ยังไม่ครบ ระบบจะสรุปให้เองเมื่อข้อมูลมาถึง">⏳ รอข้อมูลจาก NAS</div>' : ''))
-      : '<span class="tag-pending">⏳ ' + r.pct + '%</span>' + (r.frozen ? '<div style="font-size:9px;color:#64748b;margin-top:2px;" title="กดบันทึกวันเมื่อ ' + esc(poAckHM(r.frozen.closedAt || r.frozen.snapAt)) + ' · ปิดวันโดย ' + esc(r.frozen.closedBy||'') + ' · คำนวณยอดเมื่อ ' + esc(poAckHM(r.frozen.snapAt)) + (r.frozen.recalcReason ? ' · คำนวณใหม่: ' + esc(r.frozen.recalcReason) : '') + '">🔒 ปิดวัน ' + esc(poAckHM(r.frozen.closedAt || r.frozen.snapAt)) + (r.frozen.basisRounds ? ' (' + r.frozen.basisRounds + ' รอบ)' : '') + '</div>' : (r.waiting ? '<div style="font-size:9px;color:#b45309;margin-top:2px;" title="ปิดวันแล้ว แต่รายงานบน NAS ยังไม่ครบ ระบบจะสรุปให้เองเมื่อข้อมูลมาถึง">⏳ รอข้อมูลจาก NAS</div>' : ''));
+      ? '<span class="tag-done">✓ ครบแล้ว</span>' + poStatusHtml(r)
+      : '<span class="tag-pending">⏳ ' + r.pct + '%</span>' + poStatusHtml(r);
     var canEdit = currentRole === 'admin' || currentRole === 'operator';
     var fmt = function(n){ return n.toLocaleString(undefined, {maximumFractionDigits:2}); };
     var weightWarn = r.missingWeight
