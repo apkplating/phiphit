@@ -612,6 +612,7 @@ async function loadActualOutput() {
                 time:    barrel.time || '00:00',
                 shiftId: 'live_' + bDate,
                 ts:      Number(barrel.id) || 0,
+                bar:     barrel.barrel != null ? barrel.barrel : '',
                 partNo:  pno,
                 pcs:     Number(barrel.pcs||0),
                 kg:      Number(barrel.kg||barrel.kgC||0)
@@ -650,6 +651,7 @@ async function loadActualOutput() {
                 time:    barrel.time || '00:00',
                 shiftId: shiftId,
                 ts:      Number(barrel.id) || 0,
+                bar:     barrel.barrel != null ? barrel.barrel : '',
                 partNo:  pno,
                 pcs:     Number(barrel.pcs||0),
                 kg:      Number(barrel.kg||barrel.kgC||0)
@@ -691,7 +693,7 @@ function poRoundMs(b, poDate, poTimeHM) {
   return m0;
 }
 
-function calcActual(line, partNo, poTimestamp, unit, maxQty, poDate) {
+function calcActual(line, partNo, poTimestamp, unit, maxQty, poDate, wantDetail) {
   // poTimestamp = "YYYY-MM-DD HH:MM", poDate = "YYYY-MM-DD"
   // นับ barrel ที่ date === poDate (วันเดียวกัน) และ date+time >= poTimestamp เท่านั้น
   var lineKey = line === 'ALL' ? null : line;
@@ -701,20 +703,23 @@ function calcActual(line, partNo, poTimestamp, unit, maxQty, poDate) {
 
   // รวม barrel ที่ตรง partNo, วันเดียวกับ PO, และ datetime >= poTimestamp
   var relevant = [];
+  var skipped = [];   // รอบของชิ้นงานนี้ที่ไม่ถูกนับ + เหตุผล (ใช้ในหน้าต่างตรวจที่มา)
   linesToCheck.forEach(function(ln) {
     (allBarrelData[ln] || []).forEach(function(b) {
       if (b.partNo !== pno) return;
-      if (poDate && b.date !== poDate) return; // คนละวันกับที่สั่ง → ไม่นับ (ล็อกยอดรายวัน)
+      if (poDate && b.date !== poDate) { if (wantDetail) skipped.push({ b: b, why: 'คนละวันกับใบสั่ง' }); return; } // คนละวันกับที่สั่ง → ไม่นับ (ล็อกยอดรายวัน)
       if (poTimestamp) {
         var _poMs = _poLocalMs(String(poTimestamp).slice(0, 10), String(poTimestamp).slice(11, 16));
         var _bMs = poRoundMs(b, poDate, String(poTimestamp).slice(11, 16));
-        if (_poMs && _bMs && _bMs < _poMs) return; // ก่อน PO timestamp → ไม่นับ
+        if (_poMs && _bMs && _bMs < _poMs) { if (wantDetail) skipped.push({ b: b, why: 'ก่อนเวลาสั่ง ' + String(poTimestamp).slice(11, 16) }); return; } // ก่อน PO timestamp → ไม่นับ
       }
       b = Object.assign({}, b, { _ms: poRoundMs(b, poDate, String(poTimestamp || '').slice(11, 16)) });
       relevant.push(b);
     });
   });
-  if (!relevant.length) return { actual: 0, missingWeight: false };
+  if (!relevant.length) return { actual: 0, missingWeight: false, lastMs: 0, detail: wantDetail ? { counted: [], skipped: skipped } : null };
+  var lastMs = 0;   // เวลารอบล่าสุดที่นับเข้ารายการนี้ (ms)
+  relevant.forEach(function(b) { if (b._ms > lastMs) lastMs = b._ms; });
 
   var missingWeight = false;
 
@@ -747,6 +752,7 @@ function calcActual(line, partNo, poTimestamp, unit, maxQty, poDate) {
       }
     }
     groupMap[gk].total += val;
+    b._val = val; b._gk = gk;
   });
 
   // เรียงตามเวลา (เก่า→ใหม่)
@@ -757,13 +763,24 @@ function calcActual(line, partNo, poTimestamp, unit, maxQty, poDate) {
   // นับสะสมทีละกะ — หยุดเมื่อกะใดทำให้รวม >= qty (ไม่นับกะถัดไป)
   var cap = maxQty > 0 ? maxQty : Infinity;
   var total = 0;
+  var countedGroups = {};
   for (var i = 0; i < groupOrder.length; i++) {
+    countedGroups[groupOrder[i]] = true;
     total += groupMap[groupOrder[i]].total;
     if (total >= cap) break;
   }
   // ปัดเศษ: ชิ้น = จำนวนเต็ม (ปัดลง กันนับเกินจากเศษน้ำหนัก), กก. = 2 ตำแหน่ง
   total = unit === 'pcs' ? Math.floor(total) : Math.round(total * 100) / 100;
-  return { actual: total, missingWeight: missingWeight };
+  var detail = null;
+  if (wantDetail) {
+    detail = { counted: [], skipped: skipped };
+    relevant.forEach(function(b) {
+      if (countedGroups[b._gk]) detail.counted.push(b);
+      else detail.skipped.push({ b: b, why: 'เกินเป้าแล้ว (กะนี้เริ่มหลังครบเป้า)' });
+    });
+    detail.counted.sort(function(a, c) { return (a._ms || 0) - (c._ms || 0); });
+  }
+  return { actual: total, missingWeight: missingWeight, lastMs: lastMs, detail: detail };
 }
 
 // ══════════════════════════════════════════════
@@ -2148,24 +2165,47 @@ function poDiag(poId, partNo, line) {
   if (!po) return;
   var pno = String(partNo || '').toUpperCase();
   var ts = po.timestamp || (po.date ? po.date + ' 00:00' : '');
+  var it = (po.items || []).find(function(x){ return (x.partNo || '').toUpperCase() === pno && (x.line === line); }) || {};
+  var unit = it.unit === 'kg' ? 'kg' : 'pcs', uTxt = unit === 'kg' ? 'กก.' : 'ชิ้น', qty = Number(it.qty) || 0;
+  var fmtN = function(n){ return Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 }); };
   var lines = line === 'ALL' ? Object.keys(allBarrelData) : [line];
   var h = '<div style="font-size:12px;line-height:1.6;">';
-  h += '<b>' + esc(pno) + ' · ' + esc(line) + '</b><br>ใบสั่ง: ' + esc(po.date) + ' · เวลาสั่ง ' + esc(ts) + '<br><br>';
+  h += '<b>' + esc(pno) + ' · ' + esc(line) + '</b><br>ใบสั่ง: ' + esc(poThDate(po.date)) + ' · เวลาสั่ง ' + esc(poThDateTime(ts)) + (qty ? ' · เป้า ' + fmtN(qty) + ' ' + uTxt : '') + '<br>';
+  var tech = '';
   lines.forEach(function(ln) {
+    var calc = calcActual(ln, pno, ts, unit, qty, po.date, true);
+    var d = calc.detail || { counted: [], skipped: [] };
+    var pct = qty ? Math.min(100, Math.round(calc.actual / qty * 100)) : 0;
+    h += '<div style="margin-top:10px;font-weight:800;">ที่มาของ ' + fmtN(calc.actual) + ' ' + uTxt + (qty ? ' (' + pct + '% ของ ' + fmtN(qty) + ')' : '') + ' · สาย ' + esc(ln) + '</div>';
+    if (!d.counted.length) {
+      h += '<div style="color:#b91c1c;">ยังไม่มีรอบที่ถูกนับเข้ารายการนี้</div>';
+    } else {
+      var cum = 0;
+      h += '<table style="width:100%;border-collapse:collapse;margin-top:4px;font-size:12px;"><tr style="background:#f1f5f9;"><th style="text-align:left;padding:3px 6px;">เวลา</th><th style="padding:3px 6px;">บาร์</th><th style="text-align:right;padding:3px 6px;">' + uTxt + '</th><th style="text-align:right;padding:3px 6px;">สะสม</th></tr>';
+      d.counted.forEach(function(b) {
+        cum += b._val || 0;
+        var nextDay = b._ms && po.date && poThDate(po.date) !== poThDate(isoDate(new Date(b._ms)));
+        h += '<tr style="border-top:1px solid #e2e8f0;"><td style="padding:3px 6px;">' + esc(b.time || '-') + (nextDay ? ' <span style="color:#64748b;font-size:10px;">(ถัดวัน)</span>' : '') + '</td><td style="text-align:center;padding:3px 6px;">' + esc(b.bar === '' || b.bar == null ? '-' : b.bar) + '</td><td style="text-align:right;padding:3px 6px;">' + fmtN(b._val || 0) + '</td><td style="text-align:right;padding:3px 6px;color:#64748b;">' + fmtN(cum) + '</td></tr>';
+      });
+      h += '</table>';
+      h += '<div style="margin-top:4px;">รวม <b>' + fmtN(calc.actual) + ' ' + uTxt + '</b>' + (qty ? ' = ' + pct + '%' : '') + (calc.lastMs ? '<br><span style="color:#64748b;">รอบล่าสุด ' + esc(poAckHM(calc.lastMs)) + ' · ผ่านมา ' + poAgoText(Date.now() - calc.lastMs) + '</span>' : '') + '</div>';
+    }
+    if (d.skipped.length) {
+      d.skipped.sort(function(a, c) { return (c.b.ts || 0) - (a.b.ts || 0); });
+      h += '<div style="margin-top:8px;color:#64748b;font-weight:700;">ไม่นับ (' + d.skipped.length + ' รอบ)</div>';
+      d.skipped.slice(0, 8).forEach(function(x) {
+        var v = unit === 'kg' ? (x.b.kg || 0) : (x.b.pcs || 0);
+        h += '<div style="color:#64748b;">• ' + esc(poThDate(x.b.date, true)) + ' ' + esc(x.b.time || '') + ' · ' + fmtN(v) + ' ' + uTxt + ' — ' + esc(x.why) + '</div>';
+      });
+      if (d.skipped.length > 8) h += '<div style="color:#94a3b8;">… และอีก ' + (d.skipped.length - 8) + ' รอบ</div>';
+    }
     var dg = actualDiag[ln] || {};
-    h += '<b>สาย ' + esc(ln) + '</b><br>';
-    h += '• live: ' + (dg.live ? (dg.live.ok ? 'อ่านได้' : 'อ่านไม่ได้') + ' · วันที่ ' + esc(dg.live.date || '-') + ' · ' + dg.live.rows + ' รอบ' : '-') + '<br>';
-    h += '• ประวัติรายวัน (dayRecords): ' + (dg.day ? (dg.day.ok ? 'อ่านได้' : 'อ่านไม่ได้') + ' · ' + dg.day.records + ' รายงาน' + (dg.day.err ? ' · ผิดพลาด: ' + esc(dg.day.err) : '') : '-') + '<br>';
-    if (dg.day && dg.day.dates && dg.day.dates.length) h += '&nbsp;&nbsp;ล่าสุด: ' + dg.day.dates.map(esc).join(', ') + '<br>';
-    var mine = (allBarrelData[ln] || []).filter(function(b){ return b.partNo === pno; });
-    var byDate = {};
-    mine.forEach(function(b){ var k = b.date; byDate[k] = byDate[k] || { n: 0, pcs: 0, after: 0, afterPcs: 0 }; byDate[k].n++; byDate[k].pcs += Number(b.pcs || 0);
-      if (!ts || ((b.date || '') + ' ' + (b.time || '00:00')) >= ts) { byDate[k].after++; byDate[k].afterPcs += Number(b.pcs || 0); } });
-    var ks = Object.keys(byDate).sort().reverse().slice(0, 6);
-    h += '• รอบของ ' + esc(pno) + ' ที่อ่านได้ (' + mine.length + ' รอบ): ' + (ks.length ? '' : 'ไม่มีเลย') + '<br>';
-    ks.forEach(function(k){ var x = byDate[k]; h += '&nbsp;&nbsp;' + esc(k) + (k === po.date ? ' ◀ วันเดียวกับใบสั่ง' : '') + ' : ' + x.n + ' รอบ / ' + x.pcs + ' ชิ้น · หลังเวลาสั่ง ' + x.after + ' รอบ / ' + x.afterPcs + ' ชิ้น<br>'; });
-    h += '<br>';
+    tech += '<b>สาย ' + esc(ln) + '</b><br>';
+    tech += '• live: ' + (dg.live ? (dg.live.ok ? 'อ่านได้' : 'อ่านไม่ได้') + ' · วันที่ ' + esc(dg.live.date || '-') + ' · ' + dg.live.rows + ' รอบ' : '-') + '<br>';
+    tech += '• ประวัติรายวัน (dayRecords): ' + (dg.day ? (dg.day.ok ? 'อ่านได้' : 'อ่านไม่ได้') + ' · ' + dg.day.records + ' รายงาน' + (dg.day.err ? ' · ผิดพลาด: ' + esc(dg.day.err) : '') : '-') + '<br>';
+    if (dg.day && dg.day.dates && dg.day.dates.length) tech += '&nbsp;&nbsp;ล่าสุด: ' + dg.day.dates.map(esc).join(', ') + '<br>';
   });
+  h += '<details style="margin-top:12px;color:#64748b;"><summary style="cursor:pointer;">ข้อมูลเทคนิค (แหล่งข้อมูล)</summary><div style="margin-top:4px;">' + tech + '</div></details>';
   h += '</div>';
   var old = document.getElementById('poDiagOverlay'); if (old) old.remove();
   var ov = document.createElement('div'); ov.id = 'poDiagOverlay';
@@ -2268,6 +2308,25 @@ function poStatusHtml(r) {
   }
   return '';
 }
+// เวลารอบล่าสุดที่นับเข้ารายการ + ระยะที่ผ่านมา (ให้เห็นว่าหน้างานหยุดผลิตมานานแค่ไหน) — เฉพาะแถวที่ยังไม่ปิดวัน
+function poAgoText(ms) {
+  var m = Math.max(0, Math.floor(ms / 60000));
+  if (m < 1) return 'เมื่อสักครู่';
+  if (m < 60) return m + ' น.';
+  var h = Math.floor(m / 60); m = m % 60;
+  if (h < 24) return h + ' ชม.' + (m ? ' ' + m + ' น.' : '');
+  var d = Math.floor(h / 24); h = h % 24;
+  return d + ' วัน' + (h ? ' ' + h + ' ชม.' : '');
+}
+function poLastRoundHtml(r) {
+  if (r.frozen || r.status === 'cancelled') return '';
+  var st = 'font-size:9px;color:#64748b;margin-top:2px;white-space:nowrap;';
+  if (!r.lastMs) return '<div style="' + st + '">ยังไม่มีรอบ</div>';
+  var d = new Date(r.lastMs), now = new Date();
+  var sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  var when = (sameDay ? '' : d.getDate() + ' ' + PO_TH_MON[d.getMonth()] + ' ') + poAckHM(r.lastMs);
+  return '<div style="' + st + '" title="เวลาของรอบล่าสุดที่ถูกนับเข้ารายการนี้ (เวลาที่บันทึกรอบในหน้ากรอกรอบ)">รอบล่าสุด ' + esc(when) + ' · ผ่านมา ' + poAgoText(Date.now() - r.lastMs) + '</div>';
+}
 function renderPOList() {
   var body = document.getElementById('poListBody');
   var filterLine   = (document.getElementById('filterLine')||{}).value||'';
@@ -2293,7 +2352,7 @@ function renderPOList() {
       if (filterStatus === 'pending'   && status !== 'pending')   return;
       if (filterStatus === 'done'      && status !== 'done')      return;
       if (filterStatus === 'cancelled' && status !== 'cancelled') return;
-      rows.push({ po, it, actual, pct, status, frozen, waiting: (!frozen && !it.cancelled && !!poWaiting[poRKey(po, it)]), missingWeight: calcRes.missingWeight });
+      rows.push({ po, it, actual, pct, status, frozen, waiting: (!frozen && !it.cancelled && !!poWaiting[poRKey(po, it)]), missingWeight: calcRes.missingWeight, lastMs: calcRes.lastMs || 0 });
     });
   });
 
@@ -2308,8 +2367,8 @@ function renderPOList() {
     var statusTag = r.status === 'cancelled'
       ? '<span style="background:#fee2e2;color:#b91c1c;border-radius:99px;padding:3px 9px;font-size:11px;font-weight:700;">⛔ ยกเลิก ' + r.pct + '%</span>'
       : r.status === 'done'
-      ? '<span class="tag-done">✓ ครบแล้ว</span>' + poStatusHtml(r)
-      : '<span class="tag-pending">' + r.pct + '%</span>' + poStatusHtml(r);
+      ? '<span class="tag-done">✓ ครบแล้ว</span>' + poStatusHtml(r) + poLastRoundHtml(r)
+      : '<span class="tag-pending">' + r.pct + '%</span>' + poStatusHtml(r) + poLastRoundHtml(r);
     var canEdit = currentRole === 'admin' || currentRole === 'operator';
     var fmt = function(n){ return n.toLocaleString(undefined, {maximumFractionDigits:2}); };
     var weightWarn = r.missingWeight
