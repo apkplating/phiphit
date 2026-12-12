@@ -243,15 +243,15 @@ if ('caches' in window) {
       </select>
     </div>
     <div class="grid3">
-      <div class="kpi-card"><div class="kpi-label">ยอดขายเดือนนี้ (MTD)</div><div class="kpi-value" id="salesKpiThisMonth">—</div><div class="kpi-sub" id="salesKpiThisMonthSub"></div></div>
-      <div class="kpi-card"><div class="kpi-label">เดือนก่อน (ช่วงเดียวกัน)</div><div class="kpi-value" id="salesKpiLastMonth">—</div><div class="kpi-sub" id="salesKpiLastMonthSub"></div></div>
+      <div class="kpi-card"><div class="kpi-label">ยอดขายเดือนนี้ (MTD) · ก่อน VAT</div><div class="kpi-value" id="salesKpiThisMonth">—</div><div class="kpi-sub" id="salesKpiThisMonthSub"></div></div>
+      <div class="kpi-card"><div class="kpi-label">เดือนก่อน (ช่วงเดียวกัน) · ก่อน VAT</div><div class="kpi-value" id="salesKpiLastMonth">—</div><div class="kpi-sub" id="salesKpiLastMonthSub"></div></div>
       <div class="kpi-card"><div class="kpi-label">ผลต่าง</div><div class="kpi-value" id="salesKpiDiff">—</div><div class="kpi-sub" id="salesKpiDiffSub">เทียบแบบ MTD (ตัดวันเดียวกัน)</div></div>
     </div>
     <div class="card">
       <div style="font-size:12px;font-weight:700;color:var(--text-mid);margin-bottom:8px;">ยอดขายรายเดือน (12 เดือนล่าสุด) · ไม่รวมใบเคลม/ที่ยกเลิกแล้ว</div>
       <div class="tbl-wrap"><table id="tblSalesByMonth">
-        <thead><tr><th style="text-align:left;">เดือน</th><th style="text-align:right;">จำนวน INV</th><th style="text-align:right;">ยอดขาย (NET)</th><th style="text-align:left;">เทียบเดือนก่อน</th></tr></thead>
-        <tbody><tr><td colspan="4" class="loading">กำลังโหลด...</td></tr></tbody>
+        <thead><tr><th style="text-align:left;">เดือน</th><th style="text-align:right;">จำนวน INV</th><th style="text-align:right;">ก่อน VAT</th><th style="text-align:right;">VAT</th><th style="text-align:right;">รวม VAT</th><th style="text-align:left;">เทียบเดือนก่อน (ก่อน VAT)</th></tr></thead>
+        <tbody><tr><td colspan="6" class="loading">กำลังโหลด...</td></tr></tbody>
       </table></div>
     </div>
 
@@ -676,7 +676,7 @@ async function loadAndRender() {
 
   renderKPI(records);
   renderHistory12().catch(function(e){ console.error('[analytics] renderHistory12', e); var b=document.getElementById('histBadge'); if(b){ b.style.color='#dc2626'; b.textContent='⚠️ แสดงกราฟประวัติไม่สำเร็จ: '+(e&&e.message?e.message:e); } });
-  renderSalesSection().catch(function(e){ console.error('[analytics] renderSalesSection', e); var tb=document.querySelector('#tblSalesByMonth tbody'); if(tb) tb.innerHTML='<tr><td colspan="4" style="color:#dc2626;padding:14px;">⚠️ แสดงผลยอดขายไม่สำเร็จ: '+esc(e&&e.message||e)+'</td></tr>'; }); // ยอดขาย — ดึงจาก job-master.json แยกต่างหาก ไม่ผูกกับ dateFrom/dateTo (ดู 12 เดือนล่าสุดเสมอ)
+  renderSalesSection().catch(function(e){ console.error('[analytics] renderSalesSection', e); var tb=document.querySelector('#tblSalesByMonth tbody'); if(tb) tb.innerHTML='<tr><td colspan="6" style="color:#dc2626;padding:14px;">⚠️ แสดงผลยอดขายไม่สำเร็จ: '+esc(e&&e.message||e)+'</td></tr>'; }); // ยอดขาย — ดึงจาก job-master.json แยกต่างหาก ไม่ผูกกับ dateFrom/dateTo (ดู 12 เดือนล่าสุดเสมอ)
   renderCostRatio().catch(function(e){ console.error('[analytics] renderCostRatio', e); var n=document.getElementById('costNote'); if(n){ n.style.color='#dc2626'; n.textContent='⚠️ แสดงผลต้นทุน/ยอดขายไม่สำเร็จ: '+(e&&e.message||e); } }); // ต้นทุนซื้อเทียบยอดขาย — ไม่ผูกกับ dateFrom/dateTo
   renderQcSummary().catch(function(e){ console.error('[analytics] renderQcSummary', e); var tb=document.querySelector('#tblQcMonthly tbody'); if(tb) tb.innerHTML='<tr><td colspan="5" style="color:#dc2626;padding:14px;">⚠️ แสดงผล QC100% ไม่สำเร็จ: '+esc(e&&e.message||e)+'</td></tr>'; }); // QC100% — ไม่ผูกกับ dateFrom/dateTo (12 เดือนล่าสุดเสมอ)
   renderVolumeSection(); // ใช้ dropdown เลือกสายของตัวเอง + 12 เดือนล่าสุด — ไม่ผูกกับ dateFrom/dateTo
@@ -732,7 +732,7 @@ async function renderSalesSection() {
     ['salesKpiThisMonth','salesKpiLastMonth'].forEach(function(id){ document.getElementById(id).textContent = '—'; });
     document.getElementById('salesKpiDiff').textContent = '—';
     document.querySelector('#tblSalesByMonth tbody').innerHTML =
-      '<tr><td colspan="4" style="color:#dc2626;padding:14px;">⚠️ โหลดข้อมูลยอดขายไม่สำเร็จ ('+esc(data._error)+') — เช็คอินเทอร์เน็ตแล้วรีเฟรชหน้านี้ (ข้อมูลยอดขายจริงไม่ได้หาย อยู่ใน job_master ตามเดิม)</td></tr>';
+      '<tr><td colspan="6" style="color:#dc2626;padding:14px;">⚠️ โหลดข้อมูลยอดขายไม่สำเร็จ ('+esc(data._error)+') — เช็คอินเทอร์เน็ตแล้วรีเฟรชหน้านี้ (ข้อมูลยอดขายจริงไม่ได้หาย อยู่ใน job_master ตามเดิม)</td></tr>';
     return;
   }
   var invoices = _jmArr(data.invoices);
@@ -754,13 +754,22 @@ async function renderSalesSection() {
     return (inv.customer||'').split('\n')[0].trim() === custFilter;
   });
 
+  // ก่อน VAT = ค่าน้อยกว่าระหว่าง grandTotal/netTotal, รวม VAT = ค่ามากกว่า, VAT = ผลต่าง
+  // (กฎเดียวกับส่วนต้นทุน costSalesByMonth — กัน INV เก่าที่สูตรเคยผิด) ถ้าขาดช่องใดช่องหนึ่งใช้อีกช่องแทน (VAT = 0)
+  function invAmts(inv) {
+    var g = Number(inv.grandTotal||0), n = Number(inv.netTotal||0);
+    if (!g) g = n; if (!n) n = g;
+    return { ex: Math.min(g, n), inc: Math.max(g, n) };
+  }
   var byMonth = {};
   validInv.forEach(function(inv){
     if (!inv.date) return;
     var ym = inv.date.slice(0,7);
-    if (!byMonth[ym]) byMonth[ym] = { count:0, net:0 };
+    if (!byMonth[ym]) byMonth[ym] = { count:0, net:0, inc:0 };
+    var a = invAmts(inv);
     byMonth[ym].count++;
-    byMonth[ym].net += Number(inv.netTotal||0);
+    byMonth[ym].net += a.ex;     // net = ก่อน VAT (ชื่อเดิม คงไว้เพื่อให้โค้ดเทียบเดือนใช้ต่อได้)
+    byMonth[ym].inc += a.inc;
   });
 
   var todayStr = isoDate(new Date());
@@ -772,7 +781,7 @@ async function renderSalesSection() {
     validInv.forEach(function(inv){
       if (!inv.date || inv.date.slice(0,7) !== ym) return;
       var d = parseInt(inv.date.slice(8,10), 10);
-      if (d <= maxDay) sum += Number(inv.netTotal||0);
+      if (d <= maxDay) sum += invAmts(inv).ex;
     });
     return sum;
   }
@@ -781,19 +790,20 @@ async function renderSalesSection() {
   var thisMonthMtd = byMonth[todayYm] ? byMonth[todayYm].net : 0; // inv ในเดือนนี้ทั้งหมด = MTD อยู่แล้ว (ไม่มี inv วันในอนาคต)
   var lastMonthMtd = sumNetUpToDay(prevYm(todayYm), todayDay);
   document.getElementById('salesKpiThisMonth').textContent = '฿'+fmt(thisMonthMtd,2);
-  document.getElementById('salesKpiThisMonthSub').textContent = monthLabelTH(todayYm)+' ถึงวันที่ '+todayDay;
+  var thisMonthInc = byMonth[todayYm] ? byMonth[todayYm].inc : 0;
+  document.getElementById('salesKpiThisMonthSub').textContent = monthLabelTH(todayYm)+' ถึงวันที่ '+todayDay+' · รวม VAT ฿'+fmt(thisMonthInc,2);
   document.getElementById('salesKpiLastMonth').textContent = '฿'+fmt(lastMonthMtd,2);
   document.getElementById('salesKpiLastMonthSub').textContent = monthLabelTH(prevYm(todayYm))+' ถึงวันที่ '+todayDay+' (ช่วงเดียวกัน)';
   document.getElementById('salesKpiDiff').innerHTML = trendBadge(thisMonthMtd, lastMonthMtd);
 
   // ── ตารางรายเดือน (12 เดือนล่าสุด) พร้อมเทียบเดือนก่อนทุกแถว ──
   var monthRows = Object.keys(byMonth).map(function(ym){
-    return { ym:ym, count:byMonth[ym].count, net:byMonth[ym].net };
+    return { ym:ym, count:byMonth[ym].count, net:byMonth[ym].net, inc:byMonth[ym].inc };
   }).sort(function(a,b){ return b.ym.localeCompare(a.ym); }).slice(0,12);
 
   var tbody = document.querySelector('#tblSalesByMonth tbody');
   if (!monthRows.length) {
-    tbody.innerHTML = '<tr><td colspan="4" class="loading">ไม่มีข้อมูล</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="loading">ไม่มีข้อมูล</td></tr>';
     return;
   }
   tbody.innerHTML = monthRows.map(function(r){
@@ -808,7 +818,9 @@ async function renderSalesSection() {
     return '<tr>'+
       '<td style="text-align:left;">'+monthLabelTH(r.ym)+'</td>'+
       '<td style="text-align:right;">'+r.count+'</td>'+
-      '<td style="text-align:right;font-weight:700;color:var(--navy);">'+fmt(r.net,2)+'</td>'+
+      '<td style="text-align:right;">'+fmt(r.net,2)+'</td>'+
+      '<td style="text-align:right;color:var(--text-muted);">'+fmt(r.inc - r.net,2)+'</td>'+
+      '<td style="text-align:right;font-weight:700;color:var(--navy);">'+fmt(r.inc,2)+'</td>'+
       '<td style="text-align:left;">'+trendHtml+'</td>'+
     '</tr>';
   }).join('');
@@ -1087,17 +1099,39 @@ async function renderCostRatio() {
 //  ข้อมูลจาก qc100.html เก็บที่ {FB[line]}/plating-{line}-qc100.json (อ่านอย่างเดียว ไม่แก้ไขข้อมูลใดๆ)
 // ══════════════════════════════════════════════
 var _qcCache = {};
-async function fetchQcRecords(line) {
-  if (_qcCache[line]) return _qcCache[line];
+async function fetchQcRaw(line) {
   try {
     var r = await fetch(FB[line] + '/plating-' + line.toLowerCase() + '-qc100.json');
     if (!r.ok) { console.error('[analytics] QC100 '+line+' HTTP', r.status); return { records: [], _error: 'HTTP ' + r.status }; }
     var d = await r.json();
     var arr = d && d.records ? (Array.isArray(d.records) ? d.records : Object.values(d.records)) : [];
-    _qcCache[line] = { records: arr.filter(Boolean) };   // ไม่ cache ตอนล้มเหลว เพื่อให้ลองใหม่ได้
-    return _qcCache[line];
+    return { records: arr.filter(Boolean) };
   } catch (e) { console.error('[analytics] QC100 '+line, e); return { records: [], _error: (e && e.message) ? e.message : 'เครือข่าย' }; }
 }
+// ไฟล์ QC100% ของ B2/R1 บน NAS อาจมีสำเนารายการของสายอื่นปนอยู่ (เลขที่รายการเดียวกัน) → ถ้านับตรงๆ ยอดจะเกิน
+// จึงโหลดครบทุกสายเสมอ แล้วตัดรายการที่ (1) ฟิลด์ line ไม่ตรงกับไฟล์ หรือ (2) เลขที่ซ้ำ — ลำดับ B1→B2→R1 สายแรกที่พบถือเป็นเจ้าของ
+// (เหมือน qcLoadRecords ใน qc100.html ที่รวมประวัติโดยตัดเลขที่ซ้ำ)
+async function fetchQcAll() {
+  if (window._qcAllP) return window._qcAllP;
+  window._qcAllP = (async function(){
+    var lines = ['B1','B2','R1'], raws = await Promise.all(lines.map(fetchQcRaw)), seen = {}, out = {}, dq = { mis:0, dup:0 };
+    lines.forEach(function(l, i){
+      var recs = [];
+      raws[i].records.forEach(function(r){
+        if (r.line && String(r.line).toUpperCase() !== l) { dq.mis++; return; }
+        if (r.id) { if (seen[r.id]) { dq.dup++; return; } seen[r.id] = 1; }
+        recs.push(r);
+      });
+      out[l] = { records: recs };
+      if (raws[i]._error) out[l]._error = raws[i]._error;
+    });
+    out._dq = dq;
+    if (lines.some(function(l){ return out[l]._error; })) window._qcAllP = null;   // ไม่ cache ตอนล้มเหลว
+    return out;
+  })();
+  return window._qcAllP;
+}
+async function fetchQcRecords(line) { var all = await fetchQcAll(); return all[line]; }
 
 // สรุปรายเดือน — %NG ถ่วงน้ำหนักด้วยจำนวนตรวจ (NG รวม ÷ ตรวจรวม) ไม่ใช่ค่าเฉลี่ยของ %NG รายรายการ
 function qcBuildMonthly(records) {
@@ -1152,8 +1186,10 @@ async function renderQcSummary() {
   var results = await Promise.all(lines.map(fetchQcRecords));
   var errs = [], recs = [];
   results.forEach(function(res, i){ if (res._error) errs.push(lines[i]+' ('+res._error+')'); recs = recs.concat(res.records); });
+  var _dq = (await fetchQcAll())._dq || { mis:0, dup:0 };
   document.getElementById('qcSumNote').textContent = errs.length
-    ? '⚠️ โหลดข้อมูล QC100% ไม่สำเร็จ: '+errs.join(', ')+' — ตัวเลขด้านล่างยังไม่ครบ เช็คอินเทอร์เน็ตแล้วรีเฟรช (ข้อมูลจริงไม่ได้หาย)' : '';
+    ? '⚠️ โหลดข้อมูล QC100% ไม่สำเร็จ: '+errs.join(', ')+' — ตัวเลขด้านล่างยังไม่ครบ เช็คอินเทอร์เน็ตแล้วรีเฟรช (ข้อมูลจริงไม่ได้หาย)'
+    : ((_dq.mis + _dq.dup) ? 'ℹ️ ตัดรายการซ้ำ/ผิดสายออก '+(_dq.mis + _dq.dup).toLocaleString()+' รายการ (สำเนาในไฟล์ QC100% ของสายอื่น) — ยอดด้านล่างไม่นับซ้ำ' : '');
 
   var valid = recs.filter(function(r){ return r && r.date; });
   // ── ตัวกรองหมายเลขชิ้นงาน (หลายตัวคั่นด้วย ,) — จับคู่แบบตัดช่องว่าง/ขีด/จุดก่อนเทียบ ──
