@@ -219,8 +219,9 @@ if ('caches' in window) {
           <input type="text" id="poPlanner" placeholder="ชื่อผู้วางแผน">
         </div>
         <div class="field">
-          <label>วันที่/เวลาสั่งผลิต <span style="color:var(--text-muted);font-weight:400;">(ปล่อยว่าง = ใช้เวลาปัจจุบัน)</span></label>
-          <input type="datetime-local" id="poTimestamp" style="padding:10px 12px;border:1.5px solid var(--border);border-radius:9px;font-size:13px;font-family:inherit;width:100%;outline:none;" onfocus="this.style.borderColor='var(--blue)'" onblur="this.style.borderColor='var(--border)'">
+          <label>วันทำงานของใบสั่ง <span style="color:var(--text-muted);font-weight:400;">(เลือกล่วงหน้ากี่วันก็ได้ · ปล่อยว่าง = วันนี้ เวลาปัจจุบัน)</span></label>
+          <input type="datetime-local" id="poTimestamp" oninput="poUpdateEffHint()" style="padding:10px 12px;border:1.5px solid var(--border);border-radius:9px;font-size:13px;font-family:inherit;width:100%;outline:none;" onfocus="this.style.borderColor='var(--blue)'" onblur="this.style.borderColor='var(--border)'">
+                  <div id="poEffHint" style="font-size:10px;color:#475569;margin-top:4px;"></div>
         </div>
       </div>
       <div class="card-label" style="margin-bottom:6px;margin-top:4px;">กรอกรายการชิ้นงาน</div>
@@ -271,6 +272,7 @@ if ('caches' in window) {
         <span style="color:var(--text-muted);">หมายเหตุ: % ผลิตจริงนับเฉพาะยอดที่ชุบ "วันทำงานเดียวกับที่สร้างใบสั่งผลิต (ตาม Pro Lot No — รอบหลังเที่ยงคืนนับรวม)" เท่านั้น — ถ้าผลิตไม่ครบภายในวันนั้น % จะค้างอยู่แบบนั้นตลอดไป (ไม่นับยอดที่ชุบในวันถัดไปเพิ่ม) เพื่อใช้ดูประสิทธิผลของแผนผลิตรายวัน</span>
       
         <button type="button" id="poRecalcBtn" class="btn btn-sm" style="display:none;margin-left:6px;" onclick="poRecalcDay()">🔄 สรุปยอดใหม่ (วันที่เลือก)</button>
+        <button type="button" id="poPlanBtn" class="btn btn-sm" style="margin-left:6px;" onclick="poPlanVsActual()">🔎 ผลิตจริง เทียบใบสั่ง (วันที่เลือก)</button>
       </div>
       <div style="overflow-x:auto;">
         <table>
@@ -492,6 +494,7 @@ async function loadData() {
     poOrders = Array.isArray(d) ? d : (d ? Object.values(d) : []);
     poOrders.sort(function(a,b){ return (b.date||'').localeCompare(a.date||''); });
   } catch(e) { poOrders = []; }
+  try { await poBackfillNumbers(); } catch(e) { console.warn('po backfill:', e.message); }
 
   // โหลด Part Master (ใช้น้ำหนัก/ชิ้นสำหรับแปลงหน่วย กก. <-> ชิ้น)
   await loadPM();
@@ -578,6 +581,7 @@ function extractPartNo(partName) {
 async function loadActualOutput() {
   allBarrelData = {};
   poDayRounds = {};
+  poDayInfo = {};
   var pathMap = { B1: '/plating-b1.json', B2: '/plating-b2.json', R1: '/plating-r1.json' };
   var today = isoDate(new Date());
 
@@ -636,6 +640,7 @@ async function loadActualOutput() {
           dayRecords.forEach(function(day, dayIdx) {
             if (!day || !day.date) return;
             if (day.id != null) poDayRounds[line + '|' + day.id] = (day.rows || day.barrels || []).length || 0;
+            if (day.id != null) (poDayInfo[line] = poDayInfo[line] || []).push({ date: day.date, id: Number(day.id) || 0 });
             // ถ้า live วันนี้มีข้อมูล → ข้าม dayRecord วันนี้ (ป้องกันนับซ้ำ)
             // (กันนับซ้ำทำที่ระดับ "รอบ" ด้านล่างด้วยรหัสรอบ ไม่ข้ามทั้งรายงาน — เพราะหลังบันทึกวันแล้วอาจมีรอบใหม่ค้างในข้อมูลสดของวันเดียวกัน)
             var shiftId = String(day.id || (day.date + '_' + dayIdx));
@@ -1897,6 +1902,7 @@ async function savePO() {
   if (!stagedItems.length) { showToast('toast-po','กรุณาเพิ่มอย่างน้อย 1 รายการก่อน','err'); return; }
   if (!planner) { showToast('toast-po','กรุณาระบุผู้สั่งผลิต','err'); return; }
   var items = stagedItems.slice();
+  var _newPoId = null;
 
   // เก็บ backlogId ของรายการเดิม (ก่อนแก้ไข) ไว้กันหักยอดคิวซ้ำตอนบันทึกทับใบสั่งผลิตเดิม
   var prevBacklogIds = {};
@@ -1907,9 +1913,11 @@ async function savePO() {
 
   if (editingId) {
     var idx = poOrders.findIndex(function(o){ return o.id === editingId; });
-    if (idx !== -1) poOrders[idx] = { id: editingId, date, timestamp, planner, items };
+    if (idx !== -1) poOrders[idx] = Object.assign({}, poOrders[idx], { id: editingId, date, timestamp, planner, items });   // คงเลขใบสั่ง/เวลาสร้างเดิมไว้
   } else {
-    poOrders.unshift({ id: Date.now(), date, timestamp, planner, items });
+    var _newId = Date.now();
+    poOrders.unshift({ id: _newId, poNo: poNextNo(poOrders), createdAt: _newId, date, timestamp, planner, items });
+    _newPoId = _newId;
   }
 
   try {
@@ -1931,7 +1939,9 @@ async function savePO() {
     });
     if (backlogChanged) await saveBacklogToFB();
 
-    showToast('toast-po','✅ บันทึกใบสั่งผลิตสำเร็จ' + (backlogChanged ? ' (ตัดยอดจากคิวรอผลิตแล้ว)' : ''),'ok');
+    if (_newPoId) await poEnsureUniqueNo(_newPoId);
+    var _savedPo = poOrders.find(function(o){ return o.id === (_newPoId || editingId); });
+    showToast('toast-po','✅ บันทึกใบสั่งผลิต' + (_savedPo && _savedPo.poNo ? ' ' + _savedPo.poNo : '') + 'สำเร็จ' + (backlogChanged ? ' (ตัดยอดจากคิวรอผลิตแล้ว)' : ''),'ok');
     cancelEdit();
     renderPOList();
     if (backlogChanged) { renderBacklogList(); renderCapacityInfo(); }
@@ -1957,7 +1967,7 @@ function editPO(id) {
   var po = poOrders.find(function(o){ return o.id === id; });
   if (!po) return;
   editingId = id;
-  document.getElementById('formTitle').textContent = '✏️ แก้ไขใบสั่งผลิต';
+  document.getElementById('formTitle').textContent = '✏️ แก้ไขใบสั่งผลิต' + (po.poNo ? ' ' + po.poNo : '');
   document.getElementById('cancelEditBtn').style.display = 'inline-block';
   document.getElementById('poPlanner').value = po.planner||'';
   var tsInp = document.getElementById('poTimestamp');
@@ -1993,6 +2003,7 @@ function editPO(id) {
 // ══════════════════════════════════════════════
 var poResultsByDate = {};
 var poWaiting = {};   // key รายการที่ธงปิดวันมาแล้วแต่รายงานบน NAS ยังไม่ครบ → รอ ไม่ล็อกยอดที่อาจขาด
+var poDayInfo = {};   // line → [{date: วันที่ของรายงาน, id: เวลาที่กดบันทึกวัน (ms)}]
 var poDayRounds = {}; // line|dayId → จำนวนรอบในรายงานที่โหลดจาก NAS (ใช้ยืนยันว่าข้อมูลครบ)
 var PO_CANCEL_REASONS = [
   'ลูกค้าเลื่อน/ยกเลิกงาน', 'วัตถุดิบ/ชิ้นงานไม่พร้อม', 'เครื่องจักร/จิ๊ก/น้ำยามีปัญหา',
@@ -2170,7 +2181,7 @@ function poDiag(poId, partNo, line) {
   var fmtN = function(n){ return Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 }); };
   var lines = line === 'ALL' ? Object.keys(allBarrelData) : [line];
   var h = '<div style="font-size:12px;line-height:1.6;">';
-  h += '<b>' + esc(pno) + ' · ' + esc(line) + '</b><br>ใบสั่ง: ' + esc(poThDate(po.date)) + ' · เวลาสั่ง ' + esc(poThDateTime(ts)) + (qty ? ' · เป้า ' + fmtN(qty) + ' ' + uTxt : '') + '<br>';
+  h += '<b>' + esc(pno) + ' · ' + esc(line) + '</b><br>ใบสั่ง: ' + (po.poNo ? esc(po.poNo) + ' · ' : '') + '' + esc(poThDate(po.date)) + ' · เวลาสั่ง ' + esc(poThDateTime(ts)) + (qty ? ' · เป้า ' + fmtN(qty) + ' ' + uTxt : '') + '<br>';
   var tech = '';
   lines.forEach(function(ln) {
     var calc = calcActual(ln, pno, ts, unit, qty, po.date, true);
@@ -2213,6 +2224,176 @@ function poDiag(poId, partNo, line) {
   ov.innerHTML = '<div style="background:#fff;border-radius:14px;width:100%;max-width:520px;max-height:85vh;overflow:auto;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,.35);">' +
     '<div style="font-size:14px;font-weight:800;margin-bottom:8px;">🔍 ตรวจที่มาของยอดผลิตจริง</div>' + h +
     '<div style="text-align:right;"><button class="btn btn-outline" onclick="document.getElementById(\'poDiagOverlay\').remove()">ปิด</button></div></div>';
+  document.body.appendChild(ov);
+}
+
+// ── เลขใบสั่งผลิต (PO-000123 รันต่อเนื่อง) ──
+function poNoNum(s) { var m = /^PO-(\d+)$/.exec(String(s || '')); return m ? Number(m[1]) : 0; }
+function poNextNo(list) {
+  var mx = 0; (list || []).forEach(function(o) { var n = poNoNum(o && o.poNo); if (n > mx) mx = n; });
+  return 'PO-' + String(mx + 1).padStart(6, '0');
+}
+// ใบสั่งเก่าที่ยังไม่มีเลข → ให้เลขย้อนหลังตามลำดับเวลาสร้าง (เฉพาะ admin, โหลดรายการสดก่อนเขียนทุกครั้ง)
+async function poBackfillNumbers() {
+  if (currentRole !== 'admin') return;
+  if (!poOrders.some(function(o) { return o && !o.poNo; })) return;
+  var r = await fetch(PO_PATH, { cache: 'no-store' }); if (!r.ok) return;
+  var d = await r.json();
+  var fresh = Array.isArray(d) ? d : (d ? Object.values(d) : []);
+  var lacking = fresh.filter(function(o) { return o && !o.poNo; });
+  if (!lacking.length) return;
+  lacking.sort(function(a, b) { return (Number(a.createdAt) || Number(a.id) || 0) - (Number(b.createdAt) || Number(b.id) || 0); });
+  var mx = 0; fresh.forEach(function(o) { var n = poNoNum(o && o.poNo); if (n > mx) mx = n; });
+  lacking.forEach(function(o) { o.poNo = 'PO-' + String(++mx).padStart(6, '0'); });
+  fresh.sort(function(a, b) { return (b.date || '').localeCompare(a.date || ''); });
+  poOrders = fresh;
+  await savePOToFB();
+}
+// กันเลขซ้ำกรณีสองเครื่องสร้างพร้อมกัน: โหลดรายการสดหลังบันทึก ถ้าเลขซ้ำกับใบที่สร้างก่อน ใบที่สร้างทีหลังเปลี่ยนเลขเอง
+async function poEnsureUniqueNo(id) {
+  try {
+    var r = await fetch(PO_PATH, { cache: 'no-store' }); if (!r.ok) return;
+    var d = await r.json();
+    var fresh = Array.isArray(d) ? d : (d ? Object.values(d) : []);
+    var mine = fresh.find(function(o) { return o && o.id === id; });
+    if (!mine || !mine.poNo) return;
+    var myT = Number(mine.createdAt) || Number(mine.id) || 0;
+    var dup = fresh.some(function(o) { return o && o.id !== id && o.poNo === mine.poNo && (Number(o.createdAt) || Number(o.id) || 0) <= myT; });
+    if (!dup) return;
+    mine.poNo = poNextNo(fresh);
+    poOrders = fresh.slice().sort(function(a, b) { return (b.date || '').localeCompare(a.date || ''); });
+    await savePOToFB();
+    showToast('toast-po', 'เลขใบสั่งซ้ำกับอีกเครื่อง — เปลี่ยนเป็น ' + mine.poNo + ' แล้ว', 'ok');
+  } catch (e) {}
+}
+
+// ── ใบสั่งมีผลเมื่อ: กดบันทึกสรุปวัน "ของวันก่อนหน้า" ของสายนั้น + 30 นาที (สร้างล่วงหน้ากี่วันก็ได้) ──
+// ใบสั่งที่สร้างหลังเวลานั้นแล้ว (งานด่วน) มีผลทันทีที่สร้าง · ชุด 1: แสดงสถานะเท่านั้น (ยังไม่เปลี่ยนวิธีนับยอด)
+function poIsoAddDays(iso, n) { var d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return isoDate(d); }
+function poEffInfo(po, line) {
+  var lines = line === 'ALL' ? Object.keys(allBarrelData) : [line];
+  var created = Number(po.createdAt) || Number(po.id) || 0;
+  var today = isoDate(new Date()), now = Date.now(), prev = poIsoAddDays(po.date, -1);
+  var res = { state: 'active', at: created, prev: prev };
+  lines.forEach(function(ln) {
+    var rep = null;
+    (poDayInfo[ln] || []).forEach(function(x) { if (x.date === prev && (!rep || x.id > rep.id)) rep = x; });
+    var r;
+    if (rep) { var at = Math.max(rep.id + 30 * 60000, created); r = { state: now >= at ? 'active' : 'waiting', at: at, prev: prev, savedAt: rep.id }; }
+    else if (prev >= today) r = { state: 'waiting', at: 0, prev: prev };
+    else {
+      var unsaved = (allBarrelData[ln] || []).some(function(b) { return String(b.shiftId || '').indexOf('live_') === 0 && b.date <= prev; });
+      r = unsaved ? { state: 'waiting', at: 0, prev: prev, notSaved: true } : { state: 'active', at: created, prev: prev };
+    }
+    if (r.state === 'waiting' && res.state !== 'waiting') res = r;
+  });
+  return res;
+}
+function poNoCellHtml(r) {
+  var h = '';
+  if (r.po.poNo) h += '<div style="font-size:10px;font-family:monospace;color:#475569;font-weight:700;">' + esc(r.po.poNo) + '</div>';
+  if (r.frozen || r.status === 'cancelled' || r.po.date < poIsoAddDays(isoDate(new Date()), -1)) return h;
+  var e = poEffInfo(r.po, r.it.line);
+  if (e.state !== 'waiting') return h;
+  var pv = poThDate(e.prev, true);
+  if (e.notSaved) h += '<div style="font-size:9px;color:#b91c1c;font-weight:700;" title="ใบสั่งนี้จะมีผล 30 นาทีหลังกดบันทึกสรุปวันของ ' + esc(pv) + '">⚠ ยังไม่ได้บันทึกวัน ' + esc(pv) + ' · ใบสั่งนี้ยังไม่มีผล</div>';
+  else if (e.at) {
+    var d = new Date(e.at), same = isoDate(d) === isoDate(new Date());
+    h += '<div style="font-size:9px;color:#b45309;" title="กดบันทึกวัน ' + esc(pv) + ' แล้ว + 30 นาที">รอมีผล ' + (same ? '' : esc(poThDate(isoDate(d), true)) + ' ') + esc(poAckHM(e.at)) + '</div>';
+  } else h += '<div style="font-size:9px;color:#b45309;" title="ใบสั่งนี้จะมีผล 30 นาทีหลังกดบันทึกสรุปวันของ ' + esc(pv) + '">รอมีผล · หลังบันทึกวัน ' + esc(pv) + ' + 30 น.</div>';
+  return h;
+}
+function poUpdateEffHint() {
+  var el = document.getElementById('poEffHint'), inp = document.getElementById('poTimestamp');
+  if (!el || !inp) return;
+  var v = (inp.value || '').slice(0, 10);
+  if (!v) { el.textContent = 'ว่าง = ใช้วันนี้ เวลาปัจจุบัน (มีผลตามกติกาด้านล่าง)'; return; }
+  var pv = poThDate(poIsoAddDays(v, -1), true);
+  el.textContent = 'ใบสั่งวันที่ ' + poThDate(v) + ' จะมีผล 30 นาทีหลังกดบันทึกสรุปวันของ ' + pv + ' (ถ้าบันทึกไปแล้ว และสร้างหลังเวลานั้น = มีผลทันที)';
+}
+
+// ── รายงานตรวจสาเหตุ: วันทำงาน (ตาม Pro Lot No) ที่เลือก — แต่ละชิ้นงานที่ชุบจริงอยู่ในใบสั่งไหม / ใบสั่งไหนยังไม่มีรอบ ──
+// ใบสั่งของวันทำงานใด ใช้ได้กับรอบที่ Pro Lot No เป็นวันนั้น จนกว่าจะกดบันทึกสรุปวัน (Pro Lot เปลี่ยน) หรือรายการถูกยกเลิก
+function poPlanVsActual() {
+  var dateInp = document.getElementById('filterDateValue');
+  var allDays = (document.getElementById('filterDateAll') || {}).checked;
+  var day = (!allDays && dateInp && dateInp.value) ? dateInp.value : isoDate(new Date());
+  var fmtN = function(n){ return Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 }); };
+  var lines = Object.keys(allBarrelData);
+  var groups = {};   // line|partNo → รอบของวันทำงานนี้
+  lines.forEach(function(ln) {
+    (allBarrelData[ln] || []).forEach(function(b) {
+      if (b.date !== day) return;
+      var k = ln + '|' + b.partNo;
+      (groups[k] = groups[k] || { line: ln, partNo: b.partNo, rounds: [] }).rounds.push(b);
+    });
+  });
+  var poItems = [];   // ใบสั่งของวันนี้ทั้งหมด (รวมที่ยกเลิก)
+  (poOrders || []).forEach(function(po) {
+    if (po.date !== day) return;
+    (po.items || []).forEach(function(it) { poItems.push({ po: po, it: it }); });
+  });
+  var rows = [], usedItems = {};
+  Object.keys(groups).forEach(function(k) {
+    var g = groups[k], pcs = 0, kg = 0, lastMs = 0, firstMs = 0;
+    g.rounds.forEach(function(b) {
+      pcs += Number(b.pcs || 0); kg += Number(b.kg || 0);
+      var ms = poRoundMs(b, day, '') || b.ts || 0;
+      if (ms > lastMs) lastMs = ms;
+      if (!firstMs || (ms && ms < firstMs)) firstMs = ms;
+    });
+    var mine = poItems.filter(function(x) { return (x.it.partNo || '').toUpperCase() === g.partNo && (x.it.line === g.line || x.it.line === 'ALL'); });
+    var active = mine.filter(function(x) { return !x.it.cancelled; });
+    var cancelled = mine.filter(function(x) { return x.it.cancelled; });
+    var row = { g: g, pcs: pcs, kg: kg, lastMs: lastMs, firstMs: firstMs, n: g.rounds.length };
+    if (active.length) {
+      var x = active[0]; usedItems[poRKey(x.po, x.it)] = true;
+      var unit = x.it.unit === 'kg' ? 'kg' : 'pcs';
+      var calc = calcActual(g.line, g.partNo, x.po.timestamp || (x.po.date + ' 00:00'), unit, Number(x.it.qty) || 0, x.po.date, true);
+      var cnt = calc.detail ? calc.detail.counted.length : 0;
+      row.kind = 'in'; row.name = x.it.partName || ''; row.qty = Number(x.it.qty) || 0; row.unit = unit; row.actual = calc.actual; row.counted = cnt;
+      row.notCounted = g.rounds.length - cnt; row.poTs = x.po.timestamp || '';
+    } else if (cancelled.length) {
+      row.kind = 'cancelled'; row.name = cancelled[0].it.partName || '';
+    } else {
+      row.kind = 'off';
+    }
+    rows.push(row);
+  });
+  var idle = poItems.filter(function(x) { return !x.it.cancelled && !usedItems[poRKey(x.po, x.it)]; });
+  var order = { off: 0, cancelled: 1, 'in': 2 };
+  rows.sort(function(a, b) { return (order[a.kind] - order[b.kind]) || (b.lastMs - a.lastMs); });
+  var off = rows.filter(function(r) { return r.kind === 'off'; }), canc = rows.filter(function(r) { return r.kind === 'cancelled'; });
+  var offPcs = off.reduce(function(t, r) { return t + r.pcs; }, 0), allPcs = rows.reduce(function(t, r) { return t + r.pcs; }, 0);
+  var h = '<div style="font-size:12px;line-height:1.55;">';
+  h += '<div style="font-weight:800;">วันทำงาน ' + esc(poThDate(day)) + ' · Pro Lot ' + esc(day.slice(8, 10) + day.slice(5, 7) + day.slice(0, 4)) + '</div>';
+  h += '<div style="margin-top:4px;">ชิ้นงานที่ชุบจริง ' + rows.length + ' รายการ (' + fmtN(allPcs) + ' ชิ้น) · <b style="color:' + (off.length ? '#b91c1c' : '#15803d') + ';">นอกใบสั่ง ' + off.length + ' รายการ (' + fmtN(offPcs) + ' ชิ้น' + (allPcs ? ' = ' + Math.round(offPcs / allPcs * 100) + '%' : '') + ')</b>' + (canc.length ? ' · รายการที่ยกเลิกแล้วแต่ยังชุบ ' + canc.length : '') + '</div>';
+  if (!rows.length) h += '<div style="margin-top:8px;color:#64748b;">ไม่มีรอบชุบของวันทำงานนี้ในข้อมูลที่อ่านได้</div>';
+  else {
+    h += '<table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:11px;"><tr style="background:#f1f5f9;"><th style="text-align:left;padding:3px 5px;">ชิ้นงาน</th><th style="padding:3px 5px;">สาย</th><th style="text-align:right;padding:3px 5px;">รอบ</th><th style="text-align:right;padding:3px 5px;">ชิ้น</th><th style="text-align:left;padding:3px 5px;">รอบล่าสุด</th><th style="text-align:left;padding:3px 5px;">สถานะ</th></tr>';
+    rows.forEach(function(r) {
+      var st, col = '#0f172a';
+      if (r.kind === 'off') { st = '🔴 ไม่อยู่ในใบสั่ง'; col = '#b91c1c'; }
+      else if (r.kind === 'cancelled') { st = '🟠 ใบสั่งถูกยกเลิกแล้ว'; col = '#c2410c'; }
+      else { st = '✅ ในใบสั่ง ' + fmtN(r.actual) + '/' + fmtN(r.qty) + ' ' + (r.unit === 'kg' ? 'กก.' : 'ชิ้น') + (r.qty ? ' (' + Math.min(100, Math.round(r.actual / r.qty * 100)) + '%)' : '') + (r.notCounted > 0 ? ' · ไม่นับ ' + r.notCounted + ' รอบ' : ''); }
+      var last = r.lastMs ? poAckHM(r.lastMs) + ' · ' + poAgoText(Date.now() - r.lastMs) : '-';
+      h += '<tr style="border-top:1px solid #e2e8f0;color:' + col + ';"><td style="padding:3px 5px;font-weight:700;">' + esc(r.g.partNo) + (r.name ? '<div style="font-weight:400;font-size:10px;color:#64748b;">' + esc(r.name) + '</div>' : '') + '</td><td style="text-align:center;padding:3px 5px;">' + esc(r.g.line) + '</td><td style="text-align:right;padding:3px 5px;">' + r.n + '</td><td style="text-align:right;padding:3px 5px;">' + fmtN(r.pcs) + '</td><td style="padding:3px 5px;white-space:nowrap;">' + esc(last) + '</td><td style="padding:3px 5px;">' + st + '</td></tr>';
+    });
+    h += '</table>';
+  }
+  if (idle.length) {
+    h += '<div style="margin-top:10px;font-weight:800;color:#b45309;">ใบสั่งที่ยังไม่มีรอบเลย (' + idle.length + ' รายการ)</div>';
+    idle.forEach(function(x) {
+      h += '<div style="color:#92400e;">• ' + esc(x.it.partNo) + ' · ' + esc(x.it.line) + ' · เป้า ' + fmtN(x.it.qty || 0) + ' ' + (x.it.unit === 'kg' ? 'กก.' : 'ชิ้น') + ' · สั่งเมื่อ ' + esc(poThDateTime(x.po.timestamp || x.po.date)) + '</div>';
+    });
+  }
+  h += '<div style="margin-top:10px;color:#94a3b8;font-size:10px;">อ่านอย่างเดียว ไม่แก้ข้อมูล · นับตาม Pro Lot No ของแต่ละรอบ · ใบสั่งใช้ได้จนกดบันทึกสรุปวันหรือถูกยกเลิก</div></div>';
+  var old = document.getElementById('poDiagOverlay'); if (old) old.remove();
+  var ov = document.createElement('div'); ov.id = 'poDiagOverlay';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,32,68,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  ov.innerHTML = '<div style="background:#fff;border-radius:14px;width:100%;max-width:640px;max-height:88vh;overflow:auto;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,.35);">' +
+    '<div style="font-size:14px;font-weight:800;margin-bottom:8px;">🔎 ผลิตจริง เทียบใบสั่ง</div>' + h +
+    '<div style="text-align:right;margin-top:10px;"><button class="btn btn-outline" onclick="document.getElementById(\'poDiagOverlay\').remove()">ปิด</button></div></div>';
   document.body.appendChild(ov);
 }
 
@@ -2396,7 +2577,7 @@ function renderPOList() {
       ackInfo = '<div style="font-size:9px;color:var(--red);margin-top:2px;">⏳ ยังไม่มีผู้รับทราบ</div>';
     }
     return '<tr' + (r.status === 'cancelled' ? ' style="opacity:.62;background:#fef2f2;"' : '') + '>' +
-      '<td style="white-space:nowrap;font-size:11px;">' + esc(poThDateTime(r.po.timestamp || r.po.date)) + '</td>' +
+      '<td style="white-space:nowrap;font-size:11px;">' + esc(poThDateTime(r.po.timestamp || r.po.date)) + poNoCellHtml(r) + '</td>' +
       '<td>' + esc(r.it.customer) + '</td>' +
       '<td style="font-family:\'IBM Plex Mono\',monospace;font-size:11px;">' + esc(r.it.partNo) +
         (r.it.bill ? '<div style="font-family:inherit;font-size:9px;color:var(--text-muted);">บิล: '+esc(r.it.bill)+'</div>' : '') +
