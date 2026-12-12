@@ -2141,6 +2141,9 @@ async function addBarrel() {
   } catch(e) {}
   if (_addBarrelBtn) { _addBarrelBtn.disabled = false; _addBarrelBtn.textContent = _addBarrelBtn.dataset._origText || _addBarrelBtn.textContent; }
 
+  // ── ด่านบังคับรับทราบใบสั่งผลิต: ชิ้นงานอยู่ในใบสั่งวันนี้แต่ยังไม่มีใครรับทราบ → เด้งป๊อปอัป ห้ามบันทึกรอบ ──
+  if (!(await poAckGateCheck((document.getElementById('bPartSearch')||{}).value || ''))) return;
+
   var _partNoForJig = (document.getElementById('bPartSearch')||{}).value || '';
   var _jigConfigs = getR1JigConfigs(_partNoForJig);
   if (_jigConfigs.length) {
@@ -11949,6 +11952,33 @@ async function poAckSubmit() {
   }
 }
 
+// true = บันทึกรอบได้ / false = ถูกกั้น (ป๊อปอัปรับทราบเด้งแล้ว)
+// ไม่ผูกกับสิทธิ์ poAck รายบัญชี — ทุกบัญชีที่เพิ่มรอบต้องมีคนรับทราบ (พิมพ์ชื่อ) ก่อน
+// โหลดใบสั่งไม่สำเร็จ = ปล่อยผ่านพร้อมเตือน (ไม่หยุดงานผลิตเพราะเน็ต)
+async function poAckGateCheck(partText) {
+  try {
+    var pno = String(partText || '').trim().split(/\s+/)[0].toUpperCase();
+    if (!pno) return true;
+    if (!_poFetchOk || !_poOrdersCache) {
+      showToast('entry', '⚠️ โหลดใบสั่งผลิตไม่สำเร็จ — ตรวจการรับทราบไม่ได้ ผ่านไปก่อน', 'err');
+      return true;
+    }
+    var today = isoDate(new Date());
+    var acks = await fetchPOAcks(today);
+    var items = _buildItems(_poOrdersCache, _poActualCache || [], 'R1') || [];
+    var pending = items.filter(function(it) {
+      return String(it.partNo || '').trim().toUpperCase() === pno && !it.complete && !acks[it.key];
+    });
+    if (!pending.length) return true;
+    _poLastAcks = acks;
+    showToast('entry', '🚫 ชิ้นงาน ' + pno + ' อยู่ในใบสั่งผลิตวันนี้ แต่ยังไม่มีผู้รับทราบ — กรุณารับทราบก่อนบันทึกรอบ', 'err');
+    showPOPopup('R1', { items: pending, mode: 'new' });
+    return false;
+  } catch (e) {
+    return true;
+  }
+}
+
 function closePOPopup() {
   var old = document.getElementById('poPopupOverlay');
   if (old) old.remove();
@@ -11972,14 +12002,19 @@ function startPOStatusBar(lineFilter) {
   }
 }
 
+var _poTickFails = 0;
 async function poTick(lineFilter) {
   try {
     var items = await fetchPOStatus(lineFilter);
+    if (_poFetchOk) { _poTickFails = 0; }
+    else if (++_poTickFails === 2) { showToast('entry', '⚠️ โหลดใบสั่งผลิตจาก NAS ไม่สำเร็จ — ป๊อปอัปรับทราบอาจไม่เด้ง ตรวจเครือข่าย', 'err'); }
     var acks = items.length ? await fetchPOAcks(isoDate(new Date())) : {};
     _poLastItems = items; _poLastAcks = acks;
     poRenderBar(lineFilter, items, acks);
     poCheckAlerts(lineFilter, items, acks);
-  } catch (e) {}
+  } catch (e) {
+    if (++_poTickFails === 2) { try { showToast('entry', '⚠️ ตรวจใบสั่งผลิต/การรับทราบผิดพลาด — ป๊อปอัปรับทราบอาจไม่เด้ง', 'err'); } catch (e2) {} }
+  }
 }
 
 // ใบสั่งที่ยังไม่เคยมีใครรับทราบ → เด้งทันที / รับทราบแล้วแต่เกิน 30 นาทีและยังไม่มีรอบแรก → เตือนซ้ำ
