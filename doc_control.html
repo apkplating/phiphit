@@ -93,6 +93,22 @@ main{max-width:1080px; margin:0 auto; padding:22px 18px 60px;}
 .badge.approved{background:#dcfce7; color:#166534;}
 .badge.rejected{background:#fee2e2; color:#991b1b;}
 .badge.published{background:#dbeafe; color:#1e40af;}
+.badge.final{background:#e0e7ff; color:#3730a3;}
+.res-ok{color:#166534; font-weight:700;} .res-bad{color:#b91c1c; font-weight:700;}
+.copy-bg{position:fixed; inset:0; background:rgba(15,23,42,.72); z-index:300; display:none; flex-direction:column;}
+.copy-bg.show{display:flex;}
+.copy-toolbar{display:flex; gap:8px; align-items:center; padding:10px 16px; background:#0f2044; color:#fff; font-size:13px;}
+.copy-scroll{flex:1; overflow:auto; padding:18px 0;}
+.mr-page{width:760px; max-width:96vw; margin:0 auto 18px; background:#fff; padding:22px 26px; box-sizing:border-box; position:relative; color:#111; font-size:12.5px;}
+.mr-top{display:flex; align-items:center; gap:16px;} .mr-top img{height:64px;} .mr-top h1{font-size:20px; margin:0; flex:1; text-align:center;}
+.mr-dar{border:1.5px solid #111; padding:4px 8px; font-size:12px; white-space:nowrap;} .mr-dar b{display:inline-block; border:1px solid #111; min-width:20px; text-align:center; margin:0 1px;}
+table.mr-f{width:100%; border-collapse:collapse; margin-top:10px;} table.mr-f td, table.mr-f th{border:1.3px solid #111; padding:5px 8px; vertical-align:top;}
+table.mr-f th, table.mr-r th{background:#f1f5f9; color:#111 !important; font-weight:700;} .mr-bad{color:#b91c1c; font-weight:700;} .mr-ok{font-weight:700;}
+.mr-ft{display:flex; justify-content:space-between; font-size:11px; margin-top:8px;}
+.mr-stamp{position:absolute; right:34px; bottom:46px; border:2px solid #b91c1c; color:#b91c1c; padding:3px 10px; font-weight:800; font-size:13px; transform:rotate(-6deg); opacity:.85;}
+.mr-draft{position:absolute; left:50%; top:45%; transform:translate(-50%,-50%) rotate(-25deg); font-size:54px; font-weight:800; color:rgba(185,28,28,.16); white-space:nowrap; pointer-events:none;}
+.mr-sigimg{height:34px; vertical-align:middle;}
+.mr-reg{width:1040px; max-width:98vw;} table.mr-r{width:100%; border-collapse:collapse; margin-top:8px; font-size:11.5px;} table.mr-r th, table.mr-r td{border:1.3px solid #111; padding:5px 6px; vertical-align:top;} table.mr-r th{background:#f1f5f9; text-align:center;}
 
 /* ── Request list item ── */
 .req{border:1px solid var(--border); border-radius:10px; padding:14px 16px; margin-bottom:10px;}
@@ -167,6 +183,11 @@ tr:hover td{background:var(--steel-3);}
   body > *{visibility:hidden !important;}
   .pdf-modal-bg{visibility:visible !important; position:absolute !important; inset:0 !important; background:#fff !important;}
   .pdf-modal-bg *{visibility:visible !important;}
+  .copy-bg.show{visibility:visible !important; position:absolute !important; inset:0 !important; background:#fff !important; display:block !important;}
+  .copy-bg.show *{visibility:visible !important;}
+  .copy-toolbar{display:none !important;}
+  .copy-scroll{overflow:visible !important; padding:0 !important;}
+  .mr-page{margin:0 !important; width:100% !important; max-width:100% !important; page-break-after:always; box-shadow:none !important;}
   .pdf-toolbar{display:none !important;}
   .pdf-scroll{overflow:visible !important; padding:0 !important; display:block !important;}
   .pdf-page-wrap{box-shadow:none !important; max-width:100% !important; page-break-after:always; margin:0 !important;}
@@ -284,6 +305,7 @@ if ('caches' in window) {
     <button class="tabbtn" data-tab="new">สร้างคำขอ</button>
     <button class="tabbtn" data-tab="pending">รออนุมัติ</button>
     <button class="tabbtn" data-tab="library">คลังเอกสาร</button>
+    <button class="tabbtn" data-tab="register">ทะเบียน DAR</button>
     <button class="tabbtn" data-tab="admin">ตั้งค่า</button>
   </div>
 
@@ -339,6 +361,17 @@ if ('caches' in window) {
         </div>
 
         <div class="field">
+          <label>หมายเหตุ (ถ้ามี)</label>
+          <input type="text" id="fRemark" placeholder="เช่น ขอด่วนก่อนการตรวจประเมิน">
+        </div>
+
+        <div class="field">
+          <label>ข้อมูลที่จะลงในใบ (ระบบกำหนดให้)</label>
+          <div class="code-preview" id="reqInfoPreview" style="font-size:12.5px; line-height:1.8;">—</div>
+          <div class="hint">สถานะเอกสาร = เลข Rev · ผู้อนุมัติกำหนดตามอำนาจอนุมัติของประเภทเอกสาร (ตั้งค่าได้ที่ ตั้งค่า → อำนาจอนุมัติ)</div>
+        </div>
+
+        <div class="field">
           <label>แนบไฟล์ร่างเอกสาร (PDF, ถ้ามี — ใช้ให้ผู้อนุมัติพิจารณา)</label>
           <input type="file" id="fDraftFile" accept="application/pdf">
         </div>
@@ -365,6 +398,25 @@ if ('caches' in window) {
         <h2>คำขอที่รอเซ็นอนุมัติ</h2>
         <div class="sub">เซ็นในนามแผนกที่คุณมีสิทธิ์เท่านั้น</div>
         <div id="pendingList"><div class="empty">กำลังโหลด…</div></div>
+      </div>
+    </div>
+
+    <!-- ── TAB: ทะเบียน DAR (APK-FR-MR-022) + สำเนาใบขอ (APK-FR-MR-012) ── -->
+    <div class="panel" id="panel-register">
+      <div class="card">
+        <h2>ทะเบียนใบขออนุมัติจัดทำ / แก้ไข / ยกเลิกเอกสาร</h2>
+        <div class="sub">ทะเบียนตามแบบ APK-FR-MR-022 · เปิด "สำเนา" เพื่อดูใบขอตามแบบ APK-FR-MR-012 ที่ล็อกไว้ (เก็บ 1 ปี)</div>
+        <div class="row">
+          <div class="field"><label>ปี</label><select id="regYear"></select></div>
+          <div class="field"><label>ประเภทคำขอ</label><select id="regAction"><option value="">ทั้งหมด</option><option value="new">จัดทำ</option><option value="edit">แก้ไข</option><option value="cancel">ยกเลิก</option></select></div>
+          <div class="field"><label>สถานะคำขอ</label><select id="regStatus"><option value="">ทั้งหมด</option><option value="pending">รอตรวจสอบ</option><option value="final">รอผู้อนุมัติ</option><option value="approved">อนุมัติแล้ว</option><option value="published">เผยแพร่แล้ว</option><option value="rejected">ไม่อนุมัติ</option></select></div>
+          <div class="field"><label>ค้นหา (ชื่อ/รหัสเอกสาร/DAR)</label><input type="text" id="regSearch" placeholder="พิมพ์เพื่อค้นหา"></div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+          <button class="btn btn-primary btn-sm" id="regPrintBtn">🖨 พิมพ์ทะเบียน (MR-022)</button>
+          <button class="btn btn-ghost btn-sm" id="regBackfillBtn" style="display:none;">สร้างสำเนาล็อกให้คำขอเก่าที่ตัดสินแล้ว</button>
+        </div>
+        <div id="regList"><div class="empty">กำลังโหลด…</div></div>
       </div>
     </div>
 
@@ -406,6 +458,7 @@ if ('caches' in window) {
         <button data-sub="perm">สิทธิ์ผู้ใช้</button>
         <button data-sub="types">ประเภทเอกสาร</button>
         <button data-sub="cat">ค่าเริ่มต้นประเภทเอกสาร</button>
+        <button data-sub="auth">อำนาจอนุมัติ</button>
         <button data-sub="depts">รายชื่อแผนก</button>
         <button data-sub="links">เอกสารที่เกี่ยวข้อง</button>
         <button data-sub="notify">การแจ้งเตือน</button>
@@ -515,6 +568,12 @@ if ('caches' in window) {
         <div id="catTableWrap"><div class="empty">กำลังโหลด…</div></div>
       </div>
 
+      <div class="card admin-sub" id="admin-auth" style="display:none;">
+        <h2>อำนาจอนุมัติเอกสารตามประเภท</h2>
+        <div class="sub">เลือกว่าเอกสารแต่ละประเภทใครมีอำนาจเป็น "ผู้อนุมัติ" ในใบ MR-012 — ผู้ที่มีสิทธิ์แผนกนั้น (กำหนดที่ auth_admin) เซ็นเป็นผู้อนุมัติได้ · ประเภทที่ไม่ได้ติ๊กจะใช้ Managing Director</div>
+        <div id="authTableWrap"><div class="empty">กำลังโหลด…</div></div>
+      </div>
+
       <div class="card admin-sub" id="admin-depts" style="display:none;">
         <h2>รายชื่อแผนก</h2>
         <div class="sub">ใช้เป็นตัวเลือกตอนเลือกแผนกที่ต้องเซ็น / กำหนดสิทธิ์ดู</div>
@@ -542,6 +601,17 @@ if ('caches' in window) {
   </main>
 </div>
 
+<!-- ════════ สำเนาใบขอ MR-012 / ทะเบียน MR-022 (พิมพ์ได้) ════════ -->
+<div class="copy-bg" id="copyModal">
+  <div class="copy-toolbar">
+    <span id="copyTitle" style="font-weight:700;">สำเนา</span>
+    <span style="flex:1;"></span>
+    <button class="btn btn-sm" style="background:#fff; color:#0f2044;" id="copyPrintBtn">🖨 พิมพ์ / บันทึก PDF</button>
+    <button class="btn btn-sm" style="background:#334155; color:#fff;" id="copyCloseBtn">ปิด</button>
+  </div>
+  <div class="copy-scroll" id="copyBody"></div>
+</div>
+
 <!-- ════════ MODAL: เซ็นอนุมัติ ════════ -->
 <div class="modal-bg" id="signModal">
   <div class="modal">
@@ -550,15 +620,18 @@ if ('caches' in window) {
       <label>PIN ของคุณ</label>
       <input type="password" id="signPin" inputmode="numeric" maxlength="6" placeholder="••••">
     </div>
+    <div class="field">
+      <label id="signResultLabel">ผลการตรวจสอบ</label>
+      <select id="signResult"></select>
+    </div>
     <div class="field" id="rejectReasonField" style="display:none;">
-      <label>เหตุผลที่ไม่อนุมัติ</label>
+      <label id="rejectReasonLabel">เหตุผลที่ไม่เห็นชอบ (จำเป็น)</label>
       <textarea id="rejectReason" placeholder="ระบุเหตุผล"></textarea>
     </div>
     <div class="login-err" id="signErr"></div>
     <div class="modal-actions">
       <button class="btn btn-ghost btn-sm" id="signCancel">ยกเลิก</button>
-      <button class="btn btn-sm" style="background:var(--red); color:#fff;" id="signReject">ไม่อนุมัติ</button>
-      <button class="btn btn-primary btn-sm" id="signConfirm">เซ็นอนุมัติ</button>
+      <button class="btn btn-primary btn-sm" id="signConfirm">ยืนยันผล</button>
     </div>
   </div>
 </div>
@@ -621,7 +694,9 @@ var PATHS = {
   docTypes: DB_URL + '/doc_control/settings/docTypes',
   discordWebhooks: DB_URL + '/doc_control/settings/discordWebhooks',
   docLinks: DB_URL + '/doc_control/settings/docLinks',
-  printLogs: DB_URL + '/doc_control/printLogs'
+  printLogs: DB_URL + '/doc_control/printLogs',
+  approveAuth: DB_URL + '/doc_control/settings/approvalAuthority',
+  copies: DB_URL + '/doc_control/copies'
 };
 
 var DEFAULT_DOC_TYPES = [
@@ -659,6 +734,8 @@ var APPROVAL_DEPTS = DEFAULT_DEPTS.slice();
 var CAT_VIEW = JSON.parse(JSON.stringify(DEFAULT_CAT_VIEW));
 var allRequests = {};
 var allMaster = {};
+var APPROVAL_AUTH = {};   // { QM:['Managing Director'], ... } อำนาจอนุมัติ (ผู้อนุมัติ) ตามประเภทเอกสาร
+var DEFAULT_APPROVER = 'Managing Director';
 
 /* ══════════════ ยูทิลิตี้ ══════════════ */
 function $(id){ return document.getElementById(id); }
@@ -699,7 +776,7 @@ function fmtDateTime(iso){
   return d.getDate()+' '+months[d.getMonth()]+' '+(d.getFullYear()+543)+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
 }
 function statusBadge(status){
-  var label = {pending:'รออนุมัติ', approved:'อนุมัติแล้ว', rejected:'ไม่อนุมัติ', published:'เผยแพร่แล้ว'}[status] || status;
+  var label = {pending:'รออนุมัติ', approved:'อนุมัติแล้ว', rejected:'ไม่อนุมัติ', published:'เผยแพร่แล้ว', final:'รอผู้อนุมัติ'}[status] || status;
   return '<span class="badge '+status+'">'+label+'</span>';
 }
 function fileToBase64(file){
@@ -917,6 +994,7 @@ function applyTabVisibility(){
     new: session.role === 'admin' || session.role === 'operator',
     pending: session.role === 'admin' || session.role === 'operator',
     library: true,
+    register: canSeeRegister(),
     admin: session.role === 'admin'
   };
   document.querySelectorAll('.tabbtn').forEach(function(btn){
@@ -935,7 +1013,8 @@ function loadSettings(){
     fbGet(PATHS.depts).then(function(d){ if (Array.isArray(d) && d.length) APPROVAL_DEPTS = d; }),
     fbGet(PATHS.catView).then(function(d){ if (d && typeof d === 'object') CAT_VIEW = d; }),
     fbGet(PATHS.docTypes).then(function(d){ if (Array.isArray(d) && d.length) DOC_TYPES = d; }),
-    fbGet(PATHS.discordWebhooks).then(function(d){ if (d && typeof d === 'object') DISCORD_WEBHOOKS = d; })
+    fbGet(PATHS.discordWebhooks).then(function(d){ if (d && typeof d === 'object') DISCORD_WEBHOOKS = d; }),
+    fbGet(PATHS.approveAuth).then(function(d){ if (d && typeof d === 'object') APPROVAL_AUTH = d; }).catch(function(){})
   ]);
 }
 
@@ -973,6 +1052,7 @@ function switchTab(tab){
   if (tab === 'new') refreshMyRequests();
   if (tab === 'pending') refreshPending();
   if (tab === 'library'){ refreshLibrary(); refreshKpiSnapshot(); }
+  if (tab === 'register') refreshRegister();
   if (tab === 'admin') refreshAdmin();
 }
 
@@ -992,6 +1072,7 @@ function updateCodePreview(){
     var next = String(max+1).padStart(3,'0');
     $('codePreview').textContent = prefix + next;
   });
+  updateReqInfo();
 }
 
 function populateExistingDocs(){
@@ -1011,6 +1092,7 @@ function onExistingDocChange(){
   fbGet(PATHS.master).then(function(m){
     var doc = (m||{})[code];
     if (doc) $('fDocName').value = doc.docName;
+    updateReqInfo();
   });
 }
 
@@ -1033,6 +1115,7 @@ function submitRequest(){
   var action = document.querySelector('input[name=action]:checked').value;
   var docName = $('fDocName').value.trim();
   var detail = $('fDetail').value.trim();
+  var remark = ($('fRemark').value || '').trim();
   var reqDepts = Array.prototype.slice.call(document.querySelectorAll('#reqDeptGroup input:checked')).map(function(i){ return i.value; });
 
   if (!docName){ toast('กรุณากรอกชื่อเอกสาร'); return; }
@@ -1053,15 +1136,19 @@ function submitRequest(){
   var btn = $('submitReqBtn'); btn.disabled = true; btn.textContent = 'กำลังส่ง…';
   var darForNotify = null;
 
-  nextDarNo().then(function(dar){
+  Promise.all([nextDarNo(), fbGet(PATHS.master)]).then(function(pair){
+    var dar = pair[0], master = pair[1] || {};
     darForNotify = dar.darNo;
     var approvals = {};
     reqDepts.forEach(function(d){ approvals[d] = {signed:false}; });
     var req = {
       darNo: dar.darNo, darYear: dar.darYear, darSeq: dar.darSeq,
       action: action, docName: docName, docCode: docCode, docType: docType, docDept: docDept,
-      detail: detail,
-      submittedBy: {pin: session.pin, name: session.user.name},
+      detail: detail, remark: remark,
+      docRev: computeDocRev(action, docCode, master),
+      originDept: originDeptOf(docDept),
+      approverDepts: authFor(docType), flow: 2,
+      submittedBy: {pin: session.pin, name: session.user.name, dept: userDepts(session.user).join(', ')},
       submittedAt: new Date().toISOString(),
       requiredDepts: reqDepts, approvals: approvals,
       status: 'pending', hasDraft: !!draftFile
@@ -1082,12 +1169,13 @@ function submitRequest(){
       'ชื่อเอกสาร: ' + docName + '\n' +
       'รหัสเอกสาร: `' + docCode + '`\n' +
       'ประเภทคำขอ: ' + actionLabel(action) + '\n' +
+      'ผู้อนุมัติตามอำนาจ: ' + authFor(docType).join(', ') + '\n' +
       'ผู้นำเสนอ: ' + session.user.name + '\n' +
       'แผนกที่ต้องเซ็นอนุมัติ: ' + reqDepts.join(', ') + '\n' +
       '👉 เข้าไปเซ็นอนุมัติที่แท็บ "รออนุมัติ": ' + SITE_URL
     );
     toast('ส่งคำขอสำเร็จ');
-    $('fDocName').value = ''; $('fDetail').value = ''; $('fDraftFile').value = '';
+    $('fDocName').value = ''; $('fDetail').value = ''; $('fRemark').value = ''; $('fDraftFile').value = '';
     document.querySelectorAll('#reqDeptGroup input').forEach(function(i){ i.checked = false; });
     refreshMyRequests();
   }).catch(function(e){
@@ -1121,39 +1209,65 @@ var signCtx = null; // {reqId, dept}
 function refreshPending(){
   fbGet(PATHS.requests).then(function(reqs){
     reqs = reqs || {}; allRequests = reqs;
-    var pendingIds = Object.keys(reqs).filter(function(k){ return reqs[k].status === 'pending'; })
+    var pendingIds = Object.keys(reqs).filter(function(k){ return reqs[k].status === 'pending' || reqs[k].status === 'final'; })
       .sort(function(a,b){ return (reqs[a].darNo||'').localeCompare(reqs[b].darNo||''); });
     var wrap = $('pendingList');
     if (!pendingIds.length){ wrap.innerHTML = '<div class="empty">ไม่มีคำขอที่รออนุมัติ</div>'; return; }
     wrap.innerHTML = pendingIds.map(function(id){ return renderPendingReq(id, reqs[id]); }).join('');
     wrap.querySelectorAll('[data-sign]').forEach(function(btn){
-      btn.addEventListener('click', function(){ openSignModal(btn.getAttribute('data-sign'), btn.getAttribute('data-dept')); });
+      btn.addEventListener('click', function(){ openSignModal(btn.getAttribute('data-sign'), btn.getAttribute('data-dept'), btn.getAttribute('data-stage') || 'review'); });
     });
     wrap.querySelectorAll('[data-view-draft]').forEach(function(btn){
       btn.addEventListener('click', function(){ viewDraft(btn.getAttribute('data-view-draft')); });
     });
+    wrap.querySelectorAll('[data-view-copy]').forEach(function(btn){
+      btn.addEventListener('click', function(){ viewCopy(btn.getAttribute('data-view-copy')); });
+    });
   });
 }
 function renderPendingReq(id, r){
+  var v2 = isV2(r);
   var rows = r.requiredDepts.map(function(dep){
-    var a = r.approvals[dep] || {};
-    var canI = canSignDept(dep);
+    var a = getApproval(r, dep) || {};
+    var canI = canSignDept(dep) && r.status === 'pending';
     var right;
     if (a.signed){
-      right = '<span class="sign-ok">✓ '+escapeHtml(a.by.name)+' · '+fmtDateTime(a.at)+'</span>';
+      var bad = a.result === 'disagree';
+      right = '<span class="sign-ok">✓ '+escapeHtml((a.by||{}).name||'')+' · '+fmtDateTime(a.at)+'</span> '+
+        (a.result ? '<span class="'+(bad?'res-bad':'res-ok')+'">'+(bad?'ไม่เห็นชอบ':'เห็นชอบ')+'</span>' : '')+
+        (bad && a.reason ? '<div class="req-meta" style="color:#b91c1c;">เหตุผล: '+escapeHtml(a.reason)+'</div>' : '');
     } else if (canI){
-      right = '<button class="btn btn-primary btn-sm" data-sign="'+id+'" data-dept="'+escapeHtml(dep)+'">เซ็นอนุมัติ</button>';
+      right = '<button class="btn btn-primary btn-sm" data-sign="'+id+'" data-dept="'+escapeHtml(dep)+'" data-stage="review">ตรวจสอบ / เซ็น</button>';
     } else {
       right = '<span class="sign-wait">รอเซ็น</span>';
     }
-    return '<div class="dept-row"><div class="dept-name">'+escapeHtml(dep)+'</div>'+right+'</div>';
+    return '<div class="dept-row"><div class="dept-name">'+escapeHtml(dep)+'</div><div>'+right+'</div></div>';
   }).join('');
+  var finalRow = '';
+  if (v2){
+    var canFinal = r.status === 'final' && canSignFinal(r);
+    var right2;
+    if (r.finalApproval){
+      right2 = '<span class="sign-ok">'+escapeHtml(r.finalApproval.by.name)+' · '+fmtDateTime(r.finalApproval.at)+'</span>';
+    } else if (canFinal){
+      right2 = '<button class="btn btn-primary btn-sm" data-sign="'+id+'" data-dept="__FINAL__" data-stage="final">พิจารณาอนุมัติ</button>';
+    } else if (r.status === 'final'){
+      right2 = '<span class="sign-wait">รอผู้อนุมัติเซ็น</span>';
+    } else {
+      right2 = '<span class="sign-wait">รอตรวจสอบครบทุกแผนกก่อน</span>';
+    }
+    var anyBad = r.requiredDepts.some(function(d){ var a = getApproval(r, d); return a && a.result === 'disagree'; });
+    finalRow = '<div class="dept-row" style="border-top:2px solid var(--navy); margin-top:6px; padding-top:8px;"><div class="dept-name"><b>ผู้อนุมัติ</b><div class="req-meta">ตามอำนาจ: '+escapeHtml((r.approverDepts||[]).join(', '))+'</div></div><div>'+right2+'</div></div>'+
+      (anyBad && r.status === 'final' ? '<div class="req-meta" style="color:#b91c1c; font-weight:700;">⚠ มีแผนกที่ไม่เห็นชอบ — โปรดอ่านเหตุผลก่อนตัดสิน</div>' : '');
+  }
   var draftBtn = r.hasDraft ? '<button class="btn btn-ghost btn-sm" data-view-draft="'+id+'">ดูไฟล์ร่าง</button>' : '';
+  var copyBtn = '<button class="btn btn-ghost btn-sm" data-view-copy="'+id+'">ดูใบขอ (MR-012)</button>';
   return '<div class="req"><div class="req-head">'+
-    '<div><div class="dar">DAR '+escapeHtml(r.darNo)+'</div><h3>'+escapeHtml(r.docName)+'</h3>'+
-    '<div class="req-meta">'+escapeHtml(r.docCode||'')+' · '+actionLabel(r.action)+' · ผู้นำเสนอ: '+escapeHtml(r.submittedBy.name)+'</div>'+
-    (r.detail ? '<div class="req-meta">'+escapeHtml(r.detail)+'</div>' : '')+'</div>'+
-    draftBtn+'</div>'+rows+'</div>';
+    '<div><div class="dar">DAR '+escapeHtml(r.darNo)+' · '+statusBadge(r.status)+'</div><h3>'+escapeHtml(r.docName)+'</h3>'+
+    '<div class="req-meta">'+escapeHtml(r.docCode||'')+' · Rev '+escapeHtml(r.docRev||'-')+' · '+actionLabel(r.action)+' · ผู้นำเสนอ: '+escapeHtml(r.submittedBy.name)+'</div>'+
+    (r.detail ? '<div class="req-meta">'+escapeHtml(r.detail)+'</div>' : '')+
+    (r.remark ? '<div class="req-meta">หมายเหตุ: '+escapeHtml(r.remark)+'</div>' : '')+'</div>'+
+    '<div style="display:flex; gap:6px; flex-wrap:wrap;">'+draftBtn+copyBtn+'</div></div>'+rows+finalRow+'</div>';
 }
 function viewDraft(reqId){
   fbGet(PATHS.files + '/' + reqId + '_draft').then(function(f){
@@ -1163,50 +1277,94 @@ function viewDraft(reqId){
   });
 }
 
-function openSignModal(reqId, dept){
-  signCtx = {reqId: reqId, dept: dept};
-  $('signModalTitle').textContent = 'เซ็นอนุมัติ — '+dept;
+function openSignModal(reqId, dept, stage){
+  stage = stage || 'review';
+  signCtx = {reqId: reqId, dept: dept, stage: stage};
+  var sel = $('signResult'); sel.innerHTML = '';
+  if (stage === 'final'){
+    $('signModalTitle').textContent = 'ผู้อนุมัติ — ตัดสินคำขอ';
+    $('signResultLabel').textContent = 'ผลการอนุมัติ';
+    $('rejectReasonLabel').textContent = 'เหตุผลที่ไม่อนุมัติ (จำเป็น)';
+    sel.innerHTML = '<option value="approve">อนุมัติ</option><option value="reject">ไม่อนุมัติ</option>';
+  } else {
+    $('signModalTitle').textContent = 'ตรวจสอบ — '+dept;
+    $('signResultLabel').textContent = 'ผลการตรวจสอบ';
+    $('rejectReasonLabel').textContent = 'เหตุผลที่ไม่เห็นชอบ (จำเป็น)';
+    sel.innerHTML = '<option value="agree">เห็นชอบ</option><option value="disagree">ไม่เห็นชอบ</option>';
+  }
   $('signPin').value = ''; $('signErr').textContent = '';
   $('rejectReasonField').style.display = 'none'; $('rejectReason').value = '';
   $('signModal').classList.add('show');
   $('signPin').focus();
 }
 function closeSignModal(){ $('signModal').classList.remove('show'); signCtx = null; }
+function onSignResultChange(){
+  var v = $('signResult').value;
+  $('rejectReasonField').style.display = (v === 'disagree' || v === 'reject') ? 'block' : 'none';
+}
 
-function doSign(isReject){
+function doSign(){
   var pin = $('signPin').value.trim();
   if (!pin){ $('signErr').textContent = 'กรุณาใส่ PIN'; return; }
-  if (isReject && !$('rejectReason').value.trim()){
+  var sel = $('signResult').value;
+  var negative = (sel === 'disagree' || sel === 'reject');
+  var reason = $('rejectReason').value.trim();
+  if (negative && !reason){
     $('rejectReasonField').style.display = 'block';
-    $('signErr').textContent = 'กรุณาระบุเหตุผลที่ไม่อนุมัติ';
+    $('signErr').textContent = 'กรุณาระบุเหตุผล';
     return;
   }
+  var ctx = signCtx; if (!ctx) return;
+  var btn = $('signConfirm'); btn.disabled = true;
   CentralAuth.login(pin, SYSTEM_KEY).then(function(result){
     if (!result.ok){ $('signErr').textContent = 'PIN ไม่ถูกต้อง หรือไม่มีสิทธิ์'; return; }
     var depts = userDepts(result.user);
-    if (result.role !== 'admin' && depts.indexOf(signCtx.dept) === -1){
-      $('signErr').textContent = 'PIN นี้ไม่มีสิทธิ์เซ็นแทนแผนก '+signCtx.dept; return;
-    }
-    var reqId = signCtx.reqId, dept = signCtx.dept;
-    var r = allRequests[reqId];
-    if (isReject){
-      fbPatch(PATHS.requests + '/' + reqId, {
-        status: 'rejected',
-        rejectedBy: {dept: dept, pin: result.pin, name: result.user.name, reason: $('rejectReason').value.trim(), at: new Date().toISOString()}
-      }).then(function(){ toast('บันทึกผลไม่อนุมัติแล้ว'); closeSignModal(); refreshPending(); });
-      return;
-    }
-    var approvalPatch = {};
-    approvalPatch[dept] = {signed:true, by:{pin: result.pin, name: result.user.name}, signature: result.user.signature || null, at: new Date().toISOString()};
-    fbPatch(PATHS.requests + '/' + reqId + '/approvals', approvalPatch).then(function(){
-      var allSigned = r.requiredDepts.every(function(d){ return d === dept || (r.approvals[d] && r.approvals[d].signed); });
-      if (allSigned){
-        return fbPatch(PATHS.requests + '/' + reqId, {status:'approved'});
+    return fbGet(PATHS.requests + '/' + ctx.reqId).then(function(r){
+      if (!r){ $('signErr').textContent = 'ไม่พบคำขอนี้'; return; }
+      var by = {pin: result.pin, name: result.user.name};
+      var nowIso = new Date().toISOString();
+      var sig = result.user.signature || null;
+
+      if (ctx.stage === 'final'){
+        var myAuth = (r.approverDepts || []).filter(function(d){ return depts.indexOf(d) !== -1; });
+        if (result.role !== 'admin' && !myAuth.length){ $('signErr').textContent = 'PIN นี้ไม่มีอำนาจอนุมัติเอกสารประเภทนี้'; return; }
+        if (r.status !== 'final'){ $('signErr').textContent = 'คำขอนี้ไม่อยู่ในขั้นรอผู้อนุมัติ'; return; }
+        var approve = (sel === 'approve');
+        var fin = {result: approve ? 'approve' : 'reject', reason: reason, by: by, signature: sig, at: nowIso, dept: myAuth[0] || (r.approverDepts||[])[0] || ''};
+        return fbPatch(PATHS.requests + '/' + ctx.reqId, {finalApproval: fin, status: approve ? 'approved' : 'rejected', decidedAt: nowIso}).then(function(){
+          return finishDecision(ctx.reqId);
+        }).then(function(){ toast(approve ? 'อนุมัติแล้ว' : 'บันทึกผลไม่อนุมัติแล้ว'); closeSignModal(); refreshPending(); });
       }
-    }).then(function(){
-      toast('เซ็นอนุมัติสำเร็จ'); closeSignModal(); refreshPending();
+
+      // ── ขั้นตรวจสอบรายแผนก ──
+      if (result.role !== 'admin' && depts.indexOf(ctx.dept) === -1){ $('signErr').textContent = 'PIN นี้ไม่มีสิทธิ์เซ็นแทนแผนก '+ctx.dept; return; }
+      if (r.status !== 'pending'){ $('signErr').textContent = 'คำขอนี้ปิดขั้นตรวจสอบแล้ว'; return; }
+      var prev = getApproval(r, ctx.dept);
+      if (prev && prev.signed){ $('signErr').textContent = 'แผนกนี้ตรวจสอบไปแล้ว'; return; }
+      var ap = {signed: true, result: sel, reason: negative ? reason : '', by: by, signature: sig, at: nowIso};
+      var approvalPatch = {}; approvalPatch[ctx.dept] = ap;
+      var legacy = !isV2(r);
+      return fbPatch(PATHS.requests + '/' + ctx.reqId + '/approvals', approvalPatch).then(function(){
+        var allResponded = r.requiredDepts.every(function(d){ var a = (d === ctx.dept) ? ap : getApproval(r, d); return a && a.signed; });
+        if (legacy){   // คำขอรูปแบบเดิม: ไม่เห็นชอบ = ไม่อนุมัติทันที / ครบทุกแผนก = อนุมัติ
+          if (negative){
+            return fbPatch(PATHS.requests + '/' + ctx.reqId, {status: 'rejected', decidedAt: nowIso, rejectedBy: {dept: ctx.dept, pin: by.pin, name: by.name, reason: reason, at: nowIso}}).then(function(){ return finishDecision(ctx.reqId); });
+          }
+          if (allResponded) return fbPatch(PATHS.requests + '/' + ctx.reqId, {status: 'approved', decidedAt: nowIso}).then(function(){ return finishDecision(ctx.reqId); });
+          return;
+        }
+        if (allResponded){   // ครบทุกแผนก (เห็นชอบ/ไม่เห็นชอบ) → ส่งต่อผู้อนุมัติ
+          return fbPatch(PATHS.requests + '/' + ctx.reqId, {status: 'final', reviewDoneAt: nowIso}).then(function(){
+            notifyDeptsDiscord(r.approverDepts,
+              '🖊 **คำขอตรวจสอบครบแล้ว — รอผู้อนุมัติ**\n' +
+              'DAR No. `' + r.darNo + '`\nชื่อเอกสาร: ' + r.docName + '\nรหัสเอกสาร: `' + r.docCode + '`\n' +
+              '👉 เข้าไปพิจารณาที่แท็บ "รออนุมัติ": ' + SITE_URL);
+          });
+        }
+      }).then(function(){ toast('บันทึกผลการตรวจสอบแล้ว'); closeSignModal(); refreshPending(); });
     });
-  });
+  }).catch(function(e){ $('signErr').textContent = 'เกิดข้อผิดพลาด: ' + e.message; })
+    .finally(function(){ btn.disabled = false; });
 }
 
 /* ══════════════ คลังเอกสาร ══════════════ */
@@ -1838,6 +1996,269 @@ function renderDeptsList(){
   });
 }
 
+
+/* ══════════════ DAR v2: Rev / อำนาจอนุมัติ / สำเนา MR-012 / ทะเบียน MR-022 ══════════════ */
+function isV2(r){ return !!(r && Array.isArray(r.approverDepts) && r.approverDepts.length); }
+// อ่านผลตรวจสอบของแผนก (รองรับกรณีฐานข้อมูลแตกชื่อแผนกที่มี "/" หรือ "." เป็นชั้นย่อย)
+function getApproval(r, dep){
+  var ap = r && r.approvals; if (!ap) return null;
+  if (ap[dep]) return ap[dep];
+  var parts = String(dep).split('/'), cur = ap;
+  for (var i = 0; i < parts.length; i++){ if (!cur || typeof cur !== 'object') return null; cur = cur[parts[i]]; }
+  return (cur && typeof cur === 'object' && cur.signed !== undefined) ? cur : null;
+}
+function canSignFinal(r){ return isAdmin() || (r.approverDepts || []).some(function(d){ return userDepts(session.user).indexOf(d) !== -1; }); }
+function canSeeRegister(){
+  if (!session) return false;
+  if (session.role === 'admin') return true;
+  var m = userDepts(session.user);
+  return m.indexOf('Managing Director') !== -1 || m.indexOf('Management Dept./QMR') !== -1;
+}
+function authFor(type){
+  var a = APPROVAL_AUTH && APPROVAL_AUTH[type];
+  if (Array.isArray(a) && a.length) return a.slice();
+  return [APPROVAL_DEPTS.indexOf(DEFAULT_APPROVER) !== -1 ? DEFAULT_APPROVER : APPROVAL_DEPTS[0]];
+}
+function originDeptOf(code){
+  var d = DOC_DEPTS.filter(function(x){ return x.code === code; })[0];
+  return {code: code || '', label: d ? d.label : ''};
+}
+// สถานะเอกสาร = เลข Rev: จัดทำใหม่ = 00 · แก้ไข = Rev ถัดไป · ยกเลิก = Rev ปัจจุบัน
+function computeDocRev(action, code, master){
+  if (action === 'new') return '00';
+  var d = (master || {})[code], revs = (d && d.revisions) || [];
+  var last = revs.length ? String(revs[revs.length-1].rev) : null;
+  if (action === 'edit') return last === null ? '01' : String((parseInt(last, 10) || 0) + 1).padStart(2, '0');
+  return last === null ? '00' : last;
+}
+function currentReqTarget(){
+  var action = document.querySelector('input[name=action]:checked').value;
+  if (action === 'new') return {action: action, code: $('codePreview').textContent, type: $('fDocType').value, dept: $('fDocDept').value};
+  var code = $('fExistingDoc').value || '', parts = code.split('-');
+  return {action: action, code: code, type: parts[1] || '', dept: parts[2] || ''};
+}
+function updateReqInfo(){
+  var el = $('reqInfoPreview'); if (!el) return;
+  var t = currentReqTarget();
+  if (!t.type){ el.textContent = '—'; return; }
+  fbGet(PATHS.master).then(function(m){
+    var cur = currentReqTarget(); if (cur.code !== t.code || cur.action !== t.action) return;   // ผู้ใช้เปลี่ยนไปแล้ว
+    var o = originDeptOf(t.dept);
+    el.innerHTML = 'สถานะเอกสาร (Rev): <b>'+escapeHtml(computeDocRev(t.action, t.code, m || {}))+'</b>' +
+      '<br>หน่วยงานร่างเดิม: <b>'+escapeHtml(o.code+(o.label ? ' — '+o.label : ''))+'</b>' +
+      '<br>ผู้อนุมัติ (ตามอำนาจ): <b>'+escapeHtml(authFor(t.type).join(', '))+'</b>';
+  }).catch(function(){ el.textContent = '—'; });
+}
+
+/* ── ตั้งค่า: อำนาจอนุมัติรายประเภทเอกสาร ── */
+function renderAuthTable(){
+  var rows = DOC_TYPES.map(function(t){
+    var current = authFor(t.code);
+    var checks = APPROVAL_DEPTS.map(function(d){
+      var checked = current.indexOf(d) !== -1 ? ' checked' : '';
+      return '<label class="check-opt" style="margin:2px;"><input type="checkbox" data-atype="'+escapeHtml(t.code)+'" data-adept="'+escapeHtml(d)+'"'+checked+'> '+escapeHtml(d)+'</label>';
+    }).join('');
+    return '<div style="margin-bottom:14px;"><div style="font-weight:700; font-size:12.5px; margin-bottom:6px;">'+escapeHtml(t.code)+' — '+escapeHtml(t.label)+'</div><div class="check-group">'+checks+'</div></div>';
+  }).join('');
+  $('authTableWrap').innerHTML = rows + '<button class="btn btn-primary btn-sm" id="saveAuthBtn">บันทึกอำนาจอนุมัติ</button>' +
+    '<div class="hint">คำขอที่ส่งไปแล้วใช้อำนาจตามที่ตั้งไว้ ณ ตอนส่ง ไม่เปลี่ยนย้อนหลัง</div>';
+  $('saveAuthBtn').addEventListener('click', function(){
+    var next = {};
+    DOC_TYPES.forEach(function(t){ next[t.code] = []; });
+    document.querySelectorAll('#authTableWrap input[data-atype]:checked').forEach(function(i){
+      next[i.getAttribute('data-atype')].push(i.getAttribute('data-adept'));
+    });
+    var empty = DOC_TYPES.filter(function(t){ return !next[t.code].length; }).map(function(t){ return t.code; });
+    fbPut(PATHS.approveAuth, next).then(function(){
+      APPROVAL_AUTH = next;
+      toast(empty.length ? 'บันทึกแล้ว — ประเภท '+empty.join(', ')+' ไม่ได้เลือก จะใช้ '+DEFAULT_APPROVER : 'บันทึกอำนาจอนุมัติแล้ว');
+    }).catch(function(e){ toast('บันทึกไม่สำเร็จ: '+e.message, true); });
+  });
+}
+
+/* ── สำเนาใบขอ (APK-FR-MR-012) ── */
+function fmtBE(iso, withTime){
+  if (!iso) return '';
+  var d = new Date(iso); if (isNaN(d)) return '';
+  var t = String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+(d.getFullYear()+543);
+  return withTime ? t+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0') : t;
+}
+function decidedAtOf(r){
+  if (r.decidedAt) return r.decidedAt;
+  if (r.finalApproval && r.finalApproval.at) return r.finalApproval.at;
+  if (r.rejectedBy && r.rejectedBy.at) return r.rejectedBy.at;
+  var latest = '';
+  (r.requiredDepts || []).forEach(function(d){ var a = getApproval(r, d); if (a && a.at && a.at > latest) latest = a.at; });
+  return latest || r.submittedAt;
+}
+function isDecided(r){ return r.status === 'approved' || r.status === 'rejected' || r.status === 'published'; }
+function buildCopy(reqId, r){
+  var decided = isDecided(r) ? decidedAtOf(r) : '';
+  var retain = '';
+  if (decided){ var d = new Date(decided); d.setFullYear(d.getFullYear()+1); retain = d.toISOString(); }
+  var o = r.originDept || originDeptOf(r.docDept);
+  var fin = r.finalApproval ? {result: r.finalApproval.result, reason: r.finalApproval.reason || '', byName: (r.finalApproval.by||{}).name || '', signature: r.finalApproval.signature || null, at: r.finalApproval.at, dept: r.finalApproval.dept || ''} : null;
+  return {
+    reqId: reqId, form: 'APK-FR-MR-012', formRev: 'Rev.00 : 02-04-18', retentionYears: 1,
+    darNo: r.darNo, darYear: r.darYear, darSeq: r.darSeq, action: r.action,
+    docRev: r.docRev || (r.action === 'new' ? '00' : ''), docCode: r.docCode, docType: r.docType, docName: r.docName,
+    originDept: o, detail: r.detail || '', remark: r.remark || '',
+    submittedBy: {name: (r.submittedBy||{}).name || '', dept: (r.submittedBy||{}).dept || ''}, submittedAt: r.submittedAt,
+    requiredDepts: r.requiredDepts || [], approverDepts: r.approverDepts || [],
+    reviews: (r.requiredDepts || []).map(function(d){
+      var a = getApproval(r, d) || {};
+      return {dept: d, signed: !!a.signed, result: a.result || (a.signed ? 'agree' : ''), reason: a.reason || '', byName: (a.by||{}).name || '', signature: a.signature || null, at: a.at || ''};
+    }),
+    final: fin, v2: isV2(r), status: r.status, decidedAt: decided, retainUntil: retain
+  };
+}
+function finishDecision(reqId){
+  return fbGet(PATHS.requests + '/' + reqId).then(function(r){
+    if (!r) return;
+    return saveCopyIfMissing(reqId, r);
+  }).catch(function(e){ console.error('[doc_control] สร้างสำเนาไม่สำเร็จ', e); toast('บันทึกผลแล้ว แต่สร้างสำเนาล็อกไม่สำเร็จ — ไปที่ ทะเบียน DAR กด "สร้างสำเนาล็อก"', true); });
+}
+function saveCopyIfMissing(reqId, r){
+  return fbGet(PATHS.copies + '/' + reqId).then(function(ex){
+    if (ex && ex.darNo) return;   // มีสำเนาล็อกแล้ว — ไม่เขียนทับ
+    var c = buildCopy(reqId, r); c.lockedAt = new Date().toISOString();
+    return fbPut(PATHS.copies + '/' + reqId, c).then(function(){
+      return fbPatch(PATHS.requests + '/' + reqId, {copyAt: c.lockedAt});
+    });
+  });
+}
+function sigHtml(sig, name){
+  if (sig && String(sig).indexOf('data:image') === 0) return '<img class="mr-sigimg" src="'+escapeHtml(sig)+'" alt="">';
+  return '<span style="font-family:\'Brush Script MT\',cursive; color:#1e3a8a; font-size:16px;">'+escapeHtml(name || '')+'</span>';
+}
+function renderMR012(c, locked){
+  var dn = String(c.darNo || '').split('/'), yy = (dn[0] || '').padStart(2,'0'), sq = (dn[1] || '').padStart(3,'0');
+  var boxes = function(str){ return str.split('').map(function(ch){ return '<b>'+escapeHtml(ch)+'</b>'; }).join(''); };
+  var chk = function(on){ return on ? '☑' : '☐'; };
+  var byDept = {}; (c.reviews || []).forEach(function(rv){ byDept[rv.dept] = rv; });
+  var deptRows = APPROVAL_DEPTS.concat((c.requiredDepts || []).filter(function(d){ return APPROVAL_DEPTS.indexOf(d) === -1; })).map(function(d){
+    var rv = byDept[d], on = (c.requiredDepts || []).indexOf(d) !== -1;
+    var who = '', res = '';
+    if (rv && rv.signed){
+      who = sigHtml(rv.signature, rv.byName) + '<div style="font-size:10.5px;">'+escapeHtml(rv.byName)+'</div>';
+      res = rv.result === 'disagree' ? '<span class="mr-bad">ไม่เห็นชอบ'+(rv.reason ? ': '+escapeHtml(rv.reason) : '')+'</span>' : '<span class="mr-ok">เห็นชอบ</span>';
+    } else if (on){ res = '<span style="color:#94a3b8;">รอตรวจสอบ</span>'; }
+    return '<tr><td style="white-space:nowrap;">'+chk(on)+' '+escapeHtml(d)+'</td><td>'+who+'</td><td>'+res+'</td></tr>';
+  }).join('');
+  var f = c.final, apprText;
+  if (f){
+    apprText = 'ผู้อนุมัติ : '+sigHtml(f.signature, f.byName)+' <small>('+escapeHtml(f.byName)+(f.dept ? ' — '+escapeHtml(f.dept) : '')+')</small><br>ผล : <b class="'+(f.result === 'reject' ? 'mr-bad' : '')+'">'+(f.result === 'reject' ? 'ไม่อนุมัติ' : 'อนุมัติ')+'</b>'+(f.result === 'reject' && f.reason ? ' — '+escapeHtml(f.reason) : '')+'<br>วันที่ : '+fmtBE(f.at, true);
+  } else if (c.v2){
+    apprText = 'ผู้อนุมัติ : <span style="color:#94a3b8;">รอ ('+escapeHtml((c.approverDepts||[]).join(', '))+')</span><br>วันที่ : ';
+  } else {
+    apprText = 'ผู้อนุมัติ : <small>คำขอรูปแบบเดิม — ถือว่าอนุมัติเมื่อทุกแผนกเซ็นครบ</small><br>ผล : <b class="'+(c.status === 'rejected' ? 'mr-bad' : '')+'">'+(c.status === 'rejected' ? 'ไม่อนุมัติ' : (c.decidedAt ? 'อนุมัติ' : '—'))+'</b><br>วันที่ : '+fmtBE(c.decidedAt, true);
+  }
+  var o = c.originDept || {};
+  var stamp = (locked && c.retainUntil) ? '<div class="mr-stamp">สำเนาเก็บ 1 ปี · เก็บถึง '+fmtBE(c.retainUntil)+'</div>' : '';
+  var draft = locked ? '' : '<div class="mr-draft">ยังไม่ตัดสิน / ยังไม่ล็อก</div>';
+  return '<div class="mr-page">'+draft+stamp+
+    '<div class="mr-top"><img src="logo.png" alt="APK"><h1>ใบขออนุมัติจัดทำ / แก้ไข / ยกเลิกเอกสาร</h1><div class="mr-dar">DAR No. '+boxes(yy)+' / '+boxes(sq)+'</div></div>'+
+    '<table class="mr-f">'+
+    '<tr><td style="width:50%;">ผู้นำเสนอ : <b>'+escapeHtml(c.submittedBy.name)+'</b>'+(c.submittedBy.dept ? ' <small>('+escapeHtml(c.submittedBy.dept)+')</small>' : '')+'</td><td>วันที่ : <b>'+fmtBE(c.submittedAt)+'</b> &nbsp;&nbsp; สถานะเอกสาร : <b>'+escapeHtml(c.docRev || '')+'</b></td></tr>'+
+    '<tr><td>หน่วยงานร่างเดิม : <b>'+escapeHtml((o.code||'')+(o.label ? ' — '+o.label : ''))+'</b></td><td>'+chk(c.action==='new')+' จัดทำ &nbsp;&nbsp; '+chk(c.action==='edit')+' แก้ไข &nbsp;&nbsp; '+chk(c.action==='cancel')+' ยกเลิก</td></tr>'+
+    '<tr><td>ชื่อเอกสาร : <b>'+escapeHtml(c.docName)+'</b></td><td>รหัสเอกสาร : <b>'+escapeHtml(c.docCode)+'</b></td></tr>'+
+    '<tr><td rowspan="2" style="height:150px;">รายละเอียด : '+escapeHtml(c.detail)+'</td>'+
+    '<td style="padding:0;"><table style="width:100%; border-collapse:collapse; font-size:12px;"><tr><th style="border:0; border-bottom:1.3px solid #111; border-right:1.3px solid #111; background:#f1f5f9; color:#111;">แผนกที่เกี่ยวข้อง / การแจกจ่าย</th><th style="border:0; border-bottom:1.3px solid #111; border-right:1.3px solid #111; background:#f1f5f9; color:#111;">ผู้ตรวจสอบ</th><th style="border:0; border-bottom:1.3px solid #111; background:#f1f5f9; color:#111;">ผลการตรวจสอบ</th></tr>'+
+    deptRows.replace(/<td>/g,'<td style="border:0; border-top:1px solid #111; border-right:1px solid #111; padding:4px 6px; vertical-align:top;">').replace(/<td style="white-space:nowrap;">/g,'<td style="white-space:nowrap; border:0; border-top:1px solid #111; border-right:1px solid #111; padding:4px 6px;">')+'</table></td></tr><tr><td style="border:0;"></td></tr>'+
+    '<tr><td>'+apprText+'</td><td>หมายเหตุ : '+escapeHtml(c.remark || '-')+'</td></tr></table>'+
+    '<div class="mr-ft"><span>APK-FR-MR-012</span><span>อายุการจัดเก็บเอกสาร 1 ปี</span><span>'+escapeHtml(c.formRev || 'Rev.00 : 02-04-18')+'</span></div></div>';
+}
+function openCopyModal(title, html, orient){
+  $('copyTitle').textContent = title; $('copyBody').innerHTML = html;
+  var st = $('copyPageStyle'); if (!st){ st = document.createElement('style'); st.id = 'copyPageStyle'; document.head.appendChild(st); }
+  st.textContent = '@page{size:A4 ' + (orient || 'portrait') + '; margin:8mm;}';
+  $('copyModal').classList.add('show');
+}
+function closeCopyModal(){ $('copyModal').classList.remove('show'); $('copyBody').innerHTML = ''; }
+function viewCopy(reqId){
+  Promise.all([fbGet(PATHS.copies + '/' + reqId), fbGet(PATHS.requests + '/' + reqId)]).then(function(res){
+    var c = res[0], r = res[1];
+    if (c && c.darNo){ openCopyModal('สำเนาใบขอ DAR '+c.darNo+' (ล็อกแล้ว)', renderMR012(c, true)); return; }
+    if (!r){ toast('ไม่พบคำขอ', true); return; }
+    var live = buildCopy(reqId, r);
+    openCopyModal('ใบขอ DAR '+r.darNo+(isDecided(r) ? ' (สร้างจากข้อมูลคำขอ — ยังไม่ได้ล็อกสำเนา)' : ' (ยังไม่ตัดสิน)'), renderMR012(live, false));
+  }).catch(function(e){ toast('เปิดสำเนาไม่สำเร็จ: '+e.message, true); });
+}
+
+/* ── ทะเบียน DAR (APK-FR-MR-022) ── */
+var regRows = [];
+function refreshRegister(){
+  $('regBackfillBtn').style.display = isAdmin() ? '' : 'none';
+  fbGet(PATHS.requests).then(function(reqs){
+    reqs = reqs || {}; allRequests = reqs;
+    regRows = Object.keys(reqs).map(function(id){ var r = reqs[id]; r._id = id; return r; });
+    var years = {}; regRows.forEach(function(r){ years[r.darYear || new Date(r.submittedAt).getFullYear()] = 1; });
+    var ys = Object.keys(years).sort().reverse(), sel = $('regYear'), keep = sel.value;
+    var nowY = String(new Date().getFullYear()); if (ys.indexOf(nowY) === -1) ys.unshift(nowY);
+    sel.innerHTML = ys.map(function(y){ return '<option value="'+y+'">'+(parseInt(y,10)+543)+' ('+y+')</option>'; }).join('');
+    sel.value = (keep && ys.indexOf(keep) !== -1) ? keep : ys[0];
+    renderRegister();
+  }).catch(function(e){ $('regList').innerHTML = '<div class="empty">โหลดไม่สำเร็จ: '+escapeHtml(e.message)+'</div>'; });
+}
+function regFiltered(){
+  var y = $('regYear').value, act = $('regAction').value, st = $('regStatus').value, q = ($('regSearch').value || '').trim().toLowerCase();
+  return regRows.filter(function(r){
+    var ry = String(r.darYear || new Date(r.submittedAt).getFullYear());
+    if (y && ry !== y) return false;
+    if (act && r.action !== act) return false;
+    if (st && r.status !== st) return false;
+    if (q && (String(r.docName||'')+' '+String(r.docCode||'')+' '+String(r.darNo||'')).toLowerCase().indexOf(q) === -1) return false;
+    return true;
+  }).sort(function(a,b){ return (a.darSeq || 0) - (b.darSeq || 0) || String(a.darNo).localeCompare(String(b.darNo)); });
+}
+function regRevOf(r){ return r.docRev || (r.action === 'new' ? '00' : '—'); }
+function renderRegister(){
+  var list = regFiltered(), wrap = $('regList');
+  if (!list.length){ wrap.innerHTML = '<div class="empty">ไม่มีรายการตามเงื่อนไข</div>'; return; }
+  wrap.innerHTML = '<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:12px;"><thead><tr style="background:var(--navy); color:#fff;">'+
+    ['ลำดับ','DAR No.','วันที่ร้องขอ','ผู้นำเสนอ / แผนก','ชื่อเอกสาร','รหัสเอกสาร','รายละเอียดการขอ','สถานะเอกสาร (Rev)','คำขอ','สถานะ','สำเนา'].map(function(h){ return '<th style="padding:8px; text-align:left; white-space:nowrap;">'+h+'</th>'; }).join('')+
+    '</tr></thead><tbody>'+list.map(function(r,i){
+      var dept = (r.submittedBy||{}).dept || (r.originDept ? r.originDept.code : '');
+      var copy = r.copyAt ? '<button class="btn btn-ghost btn-sm" data-view-copy="'+escapeHtml(r._id)+'">ดูสำเนา 🔒</button>' : '<button class="btn btn-ghost btn-sm" data-view-copy="'+escapeHtml(r._id)+'">ดูใบขอ</button>';
+      return '<tr style="border-top:1px solid var(--border);"><td style="padding:7px 8px;">'+(i+1)+'</td><td style="padding:7px 8px; white-space:nowrap;" class="mono">'+escapeHtml(r.darNo)+'</td>'+
+        '<td style="padding:7px 8px; white-space:nowrap;">'+fmtBE(r.submittedAt)+'</td><td style="padding:7px 8px;">'+escapeHtml((r.submittedBy||{}).name||'')+(dept ? '<div class="req-meta">'+escapeHtml(dept)+'</div>' : '')+'</td>'+
+        '<td style="padding:7px 8px;">'+escapeHtml(r.docName)+'</td><td style="padding:7px 8px;" class="mono">'+escapeHtml(r.docCode||'')+'</td><td style="padding:7px 8px; max-width:220px;">'+escapeHtml(r.detail||'')+'</td>'+
+        '<td style="padding:7px 8px; text-align:center; font-weight:700;">'+escapeHtml(regRevOf(r))+'</td><td style="padding:7px 8px;">'+actionLabel(r.action)+'</td><td style="padding:7px 8px;">'+statusBadge(r.status)+'</td><td style="padding:7px 8px;">'+copy+'</td></tr>';
+    }).join('')+'</tbody></table></div>';
+  wrap.querySelectorAll('[data-view-copy]').forEach(function(btn){ btn.addEventListener('click', function(){ viewCopy(btn.getAttribute('data-view-copy')); }); });
+}
+function printRegister(){
+  var list = regFiltered(); if (!list.length){ toast('ไม่มีรายการให้พิมพ์'); return; }
+  var PER = 7, pages = [], n = Math.ceil(list.length / PER);
+  var today = fmtBE(new Date().toISOString());
+  for (var p = 0; p < n; p++){
+    var chunk = list.slice(p*PER, p*PER+PER), rows = '';
+    for (var i = 0; i < PER; i++){
+      var r = chunk[i];
+      if (!r){ rows += '<tr style="height:46px;">'+'<td></td>'.repeat(8)+'</tr>'; continue; }
+      var dept = (r.submittedBy||{}).dept || (r.originDept ? r.originDept.code : '');
+      var dn = String(r.darNo||'').split('/');
+      rows += '<tr style="height:46px;"><td style="text-align:center;">'+(p*PER+i+1)+'</td><td style="text-align:center; white-space:nowrap;">'+escapeHtml(dn[0]||'')+' / '+escapeHtml(dn[1]||'')+'</td><td style="text-align:center;">'+fmtBE(r.submittedAt)+'</td>'+
+        '<td>'+escapeHtml((r.submittedBy||{}).name||'')+(dept ? ' / '+escapeHtml(dept) : '')+'</td><td>'+escapeHtml(r.docName)+'</td><td>'+escapeHtml(r.docCode||'')+'</td><td>'+escapeHtml(r.detail||'')+'</td><td style="text-align:center;">'+escapeHtml(regRevOf(r))+'</td></tr>';
+    }
+    pages.push('<div class="mr-page mr-reg"><div class="mr-top"><img src="logo.png" alt="APK"><h1 style="font-size:18px;">ทะเบียนใบขออนุมัติจัดทำ / แก้ไข / ยกเลิกเอกสาร</h1><div style="font-size:12px; white-space:nowrap;">วันที่จัดทำ : <b>'+today+'</b></div></div>'+
+      '<table class="mr-r"><thead><tr><th style="width:44px;">ลำดับที่</th><th style="width:78px;">DAR No.</th><th style="width:84px;">วันที่ร้องขอ</th><th style="width:130px;">ผู้นำเสนอ / แผนก</th><th>ชื่อเอกสาร</th><th style="width:110px;">รหัสเอกสาร</th><th>รายละเอียดการขอ</th><th style="width:74px;">สถานะเอกสาร</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+      '<div style="text-align:right; margin-top:14px; font-size:12px;">( เจ้าหน้าที่ควบคุมเอกสาร ) ............................................ &nbsp; วันที่ ......../......../........</div>'+
+      '<div class="mr-ft"><span>APK-FR-MR-022</span><span>อายุการจัดเก็บเอกสาร ตลอดการใช้งาน</span><span>Rev.00 : 02-04-18 &nbsp;·&nbsp; หน้า '+(p+1)+'/'+n+'</span></div></div>');
+  }
+  openCopyModal('ทะเบียนใบขอ (APK-FR-MR-022) — '+list.length+' รายการ', pages.join(''), 'landscape');
+}
+function backfillCopies(){
+  var todo = regRows.filter(function(r){ return isDecided(r) && !r.copyAt; });
+  if (!todo.length){ toast('ไม่มีคำขอที่ตัดสินแล้วและขาดสำเนา'); return; }
+  if (!confirm('สร้างสำเนาล็อกให้ '+todo.length+' คำขอที่ตัดสินแล้วแต่ยังไม่มีสำเนา? (สร้างจากข้อมูลคำขอ ณ ตอนนี้ — ใช้วันที่ตัดสินเดิมเป็นวันเริ่มนับอายุ 1 ปี)')) return;
+  var btn = $('regBackfillBtn'); btn.disabled = true;
+  todo.reduce(function(chain, r){ return chain.then(function(){ return saveCopyIfMissing(r._id, r); }); }, Promise.resolve())
+    .then(function(){ toast('สร้างสำเนาล็อกแล้ว '+todo.length+' รายการ'); refreshRegister(); })
+    .catch(function(e){ toast('สร้างสำเนาไม่สำเร็จ: '+e.message, true); })
+    .finally(function(){ btn.disabled = false; });
+}
+
 /* ══════════════ Event wiring ══════════════ */
 document.addEventListener('DOMContentLoaded', function(){
   // login
@@ -1858,7 +2279,7 @@ document.addEventListener('DOMContentLoaded', function(){
       var action = document.querySelector('input[name=action]:checked').value;
       if (action === 'new'){
         $('newDocFields').style.display = ''; $('existingDocFields').style.display = 'none';
-        $('fDocName').value = '';
+        $('fDocName').value = ''; updateReqInfo();
       } else {
         $('newDocFields').style.display = 'none'; $('existingDocFields').style.display = '';
         populateExistingDocs();
@@ -1872,11 +2293,16 @@ document.addEventListener('DOMContentLoaded', function(){
 
   // sign modal
   $('signCancel').addEventListener('click', closeSignModal);
-  $('signConfirm').addEventListener('click', function(){ doSign(false); });
-  $('signReject').addEventListener('click', function(){
-    if ($('rejectReasonField').style.display === 'none'){ $('rejectReasonField').style.display = 'block'; return; }
-    doSign(true);
-  });
+  $('signConfirm').addEventListener('click', doSign);
+  $('signResult').addEventListener('change', onSignResultChange);
+
+  // ทะเบียน DAR / สำเนา
+  ['regYear','regAction','regStatus'].forEach(function(id){ $(id).addEventListener('change', renderRegister); });
+  $('regSearch').addEventListener('input', renderRegister);
+  $('regPrintBtn').addEventListener('click', printRegister);
+  $('regBackfillBtn').addEventListener('click', backfillCopies);
+  $('copyCloseBtn').addEventListener('click', closeCopyModal);
+  $('copyPrintBtn').addEventListener('click', function(){ window.print(); });
 
   // library filter
   $('libFilterType').addEventListener('change', renderLibrary);
@@ -1897,6 +2323,7 @@ document.addEventListener('DOMContentLoaded', function(){
       if (sub === 'perm') renderPermTable();
       if (sub === 'types') renderDocTypesList();
       if (sub === 'cat') renderCatTable();
+      if (sub === 'auth') renderAuthTable();
       if (sub === 'depts') renderDeptsList();
       if (sub === 'import') { renderImportForm(); try { renderBulkViewDepts(); } catch(e){} }
       if (sub === 'notify') renderNotifyList();
