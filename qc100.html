@@ -1307,8 +1307,8 @@ async function qcEditBill(id) {
   var need = Number(rec.qtyOK||0) + Number(rec.scrap||0);
   window._qcEditBill = { id:id, cands:cands, used:used, need:need };
   var opts = cands.map(function(j){
-    var rcv = (j.unit === 'kg') ? null : Number(j.qty||0);
-    var rem = rcv == null ? 'หน่วย กก.' : 'เหลือตรวจ '+(rcv - (used[j.id]||0)).toLocaleString()+' ชิ้น';
+    var rcv = qcEditRcvPcs(j, rec.partNo);
+    var rem = rcv == null ? 'หน่วย กก. (ไม่มีน้ำหนัก/ชิ้น)' : 'เหลือตรวจ '+(rcv - (used[j.id]||0)).toLocaleString()+' ชิ้น';
     return '<option value="'+esc(j.id)+'"'+(j.id===rec.jobId?' selected':'')+'>['+esc(j.bill)+'] '+esc(j.date||'')+' · '+rem+'</option>';
   }).join('');
   box.firstChild.innerHTML = '<div style="font-weight:700;font-size:14px;margin-bottom:6px;">✏️ แก้เลขบิลของรายการตรวจ</div>' +
@@ -1318,6 +1318,13 @@ async function qcEditBill(id) {
     '<div style="display:flex;gap:8px;"><button onclick="qcEditBillSave()" style="flex:1;background:#15803d;color:#fff;border:none;border-radius:8px;padding:9px;cursor:pointer;">💾 บันทึก</button>' +
     '<button onclick="document.getElementById(\'qcEditBillBox\').remove()" style="flex:1;background:#f1f5f9;border:none;border-radius:8px;padding:9px;cursor:pointer;">ยกเลิก</button></div>';
 }
+function qcEditRcvPcs(j, partNo){
+  if (j.unit !== 'kg') return Number(j.qty||0);
+  var k = qcKey(partNo||''), w = 0;
+  (typeof partList !== 'undefined' ? partList : []).forEach(function(p){ if (!w && qcKey(p.partNo) === k) w = Number(p.weightG||0); });
+  if (!w && qcSelectedPart && qcKey(qcSelectedPart.partNo) === k) w = Number(qcSelectedPart.weightG||0);
+  return w > 0 ? Math.round(Number(j.qtyKg||0)*1000/w) : null;   // null = หาน้ำหนัก/ชิ้นไม่ได้
+}
 function qcEditBillSave() {
   var st = window._qcEditBill; if (!st) return;
   var jid = (document.getElementById('qcEditBillSel')||{}).value || '';
@@ -1326,8 +1333,10 @@ function qcEditBillSave() {
   var _r0 = qcLoadRecords().filter(function(r){ return r.id === st.id; })[0]; if (!_r0) return;
   var ln = _r0.line || currentLine;
   var recs = qcLoadRecords1(ln), rec = recs.filter(function(r){ return r.id === st.id; })[0]; if (!rec) return;
-  if (j.unit !== 'kg') {
-    var left = Number(j.qty||0) - (st.used[jid]||0);
+  {
+    var _rcv = qcEditRcvPcs(j, _r0.partNo);
+    if (_rcv == null) { alert('🚫 P/No นี้ไม่มีน้ำหนัก/ชิ้นใน Part Master — แปลงยอดบิล (กก.) เป็นชิ้นไม่ได้ จึงตรวจยอดไม่ได้ แก้เลขบิลไม่ได้'); return; }
+    var left = _rcv - (st.used[jid]||0);
     if (st.need > left) { alert('🚫 บิล '+j.bill+' เหลือตรวจ '+left.toLocaleString()+' ชิ้น ไม่พอสำหรับรายการนี้ ('+st.need.toLocaleString()+' ชิ้น)'); return; }
   }
   var oldBill = rec.bill || '';
@@ -1480,7 +1489,28 @@ function qcJmRemainPcs(j){
   if (j.unit==='kg') { var rk = inKg-outKg; if (rk <= 0.0005) return 0; var w = (qcSelectedPart && qcSelectedPart.weightG) || 0; return w>0 ? Math.round(rk*1000/w) : 1; }
   return Math.max(0, inQ-outQ);
 }
+// ยอดชุบจริงของแต่ละบิล (ชิ้น) จากบันทึกชุบ V4/5/6 ทุกไลน์ — เฉพาะรอบ N; จับคู่ด้วย jobId ก่อน ไม่มีก็ใช้เลขบิลที่พิมพ์ไว้ (ชิ้นงานเดียวกัน)
+function qcPlatedByBill(){
+  var out = {};
+  if (!qcSelectedPart || !qcDayRecords) return out;
+  var k1 = qcKey(qcSelectedPart.partNo), k2 = qcKey(qcSelectedPart.partName), k12 = qcKey(qcSelectedPart.partNo + qcSelectedPart.partName);
+  var w = qcSelectedPart.weightG || 0, jobs = qcManualJobs(), byKey = {};
+  jobs.forEach(function(j){ var kk = qcKey(j.bill); if (kk && !byKey[kk]) byKey[kk] = j.id; });
+  qcDayRecords.forEach(function(rec){
+    (rec.rows||[]).forEach(function(b){
+      if (String(b.type||'').toUpperCase() === 'R') return;
+      if (!qcRowMatches(b, k1, k2, k12)) return;
+      var pcs = Number(b.pcs||0); if (!pcs && Number(b.kg||0) > 0 && w > 0) pcs = Math.round(Number(b.kg)*1000/w);
+      if (!(pcs > 0)) return;
+      var id = (b.jobId && qcJobsById[b.jobId]) ? b.jobId : (byKey[qcKey(b.manualBill)] || byKey[qcKey(b.bill)] || '');
+      if (!id) return;
+      out[id] = (out[id]||0) + pcs;
+    });
+  });
+  return out;
+}
 function qcBuildBills(){
+  var platedBy = qcPlatedByBill();
   var usedBill = {};
   qcLoadRecords().forEach(function(r){
     if (!r.jobId) return;
@@ -1491,30 +1521,26 @@ function qcBuildBills(){
   qcManualJobs().forEach(function(j){
     var received = qcReceivedPcs(j), u = usedBill[j.id]||0;
     if (!qcJmOpen(j)) return;                                  // JM ปิด/จ่ายครบแล้ว — ไม่ต้องแสดง
-    var avail = received - u;
+    var plated = platedBy[j.id] || 0, cap = Math.min(received, plated);
+    var avail = cap - u;
     var jmRem = qcJmRemainPcs(j);
     var outInv = (jmRem == null) ? null : Math.max(0, received - jmRem);          // ออก INV/ใบชั่วคราวไปแล้ว (ชิ้น)
     var waitInv = (outInv == null) ? null : Math.max(0, Math.min(u, received) - outInv);   // ตรวจแล้ว ยังไม่ออก INV
     var bf = qcBillClosedFlag(j.id);
     var closed = !!j.closed || !!bf;
+    if (plated <= 0 && !closed) { qcHiddenWhy.push({ bill:String(j.bill).trim(), why:'ยังไม่มีรอบชุบของบิลนี้ใน V4/5/6 — ให้ฝ่ายผลิตบันทึกรอบชุบก่อน จึงจะตรวจได้' }); return; }
     if (avail <= 0) {
       // ตรวจครบพอดี → แสดงเฉพาะในรายการ "ตรวจแล้วรอออก INV"; ตรวจเกินบิล → ถือว่าจบบิล ไม่แสดงอีก
-      // กติกาใหม่: ตรวจครบตามยอดรับเข้าแล้ว แต่ JM ยังค้าง → ยังเลือกตรวจเพิ่มได้ ไม่เกินยอดค้าง JM (หักส่วนที่ตรวจเกินไปแล้ว) · นับเป็น "ตรวจเกินบิล"
-      var overDone = Math.max(0, u - received);
-      var extraCap = (jmRem == null) ? 0 : Math.max(0, jmRem - overDone);
-      if (!closed && extraCap > 0) {
-        list.push({ id:j.id, bill:String(j.bill).trim(), date:j.date||'', ts:qcJobTs(j), customer:j.customer||'', custLot:j.custLot||'',
-          received:received, used:u, avail:extraCap, remain:extraCap, jmRemain:jmRem, waitInv:waitInv, closed:false, closedBill:false, locked:false, over:true, overDone:overDone });
-        return;
-      }
+      // ตรวจครบตามยอดรับเข้าแล้ว = ไม่ให้ตรวจเพิ่ม (ยอดตรวจห้ามเกินยอดรับเข้าของบิลใน Job Master)
       if (closed) qcHiddenWhy.push({ bill:String(j.bill).trim(), why:'ถูกจบบิลใน QC100 (แอดมินเปิดคืนได้)' });
       else if (avail < 0) qcHiddenWhy.push({ bill:String(j.bill).trim(), why:'ตรวจเกินยอดรับเข้าแล้ว ถือว่าจบบิล' });
-      if (avail === 0 && !closed) qcWaitInv.push({ id:j.id, bill:String(j.bill).trim(), customer:j.customer||'', received:received, used:u, jmRemain:jmRem, waitInv:waitInv, date:j.date||'' });
+      if (avail === 0 && !closed && plated < received) qcHiddenWhy.push({ bill:String(j.bill).trim(), why:'ตรวจครบเท่าที่ชุบแล้ว ('+plated.toLocaleString()+' จากรับเข้า '+received.toLocaleString()+' ชิ้น) — ให้ฝ่ายผลิตบันทึกรอบชุบที่ V4/5/6 เพิ่มก่อน' });
+      if (avail === 0 && !closed && plated >= received) qcWaitInv.push({ id:j.id, bill:String(j.bill).trim(), customer:j.customer||'', received:received, used:u, jmRemain:jmRem, waitInv:waitInv, date:j.date||'' });
       return;
     }
     if (closed) { qcHiddenCount++; if (!qcShowClosed) { qcHiddenWhy.push({ bill:String(j.bill).trim(), why:'ถูกจบบิลใน QC100 (แอดมินเปิดคืนได้)' }); return; } }
     list.push({ id:j.id, bill:String(j.bill).trim(), date:j.date||'', ts:qcJobTs(j), customer:j.customer||'', custLot:j.custLot||'',
-      received:received, used:u, avail:avail, remain:avail, jmRemain:jmRem, waitInv:waitInv, closed:closed, closedBill:!!bf, locked:closed });
+      received:received, plated:plated, used:u, avail:avail, remain:avail, jmRemain:jmRem, waitInv:waitInv, closed:closed, closedBill:!!bf, locked:closed });
   });
   list.sort(function(a,b){ if (!!a.over !== !!b.over) return a.over ? 1 : -1; return jobOrderCmp(a,b); });   // บิลที่ยังไม่ได้ตรวจเก่าสุดก่อน (FIFO) · บิล "ตรวจครบแล้วแต่ JM ยังค้าง" ไว้ท้ายสุด
   qcWaitInv.sort(function(a,b){ return jobOrderCmp(a,b); });
@@ -1593,10 +1619,27 @@ function qcPlatedLots2(){
 }
 function qcLotLabel(e){ return (e.old?'⏳ ':'')+'['+e.line+'] '+e.lot+' ('+(e.date||'').split('-').reverse().join('/')+') · ชุบ '+e.plated.toLocaleString()+' · ตรวจแล้ว '+e.used.toLocaleString(); }
 // เตรียมรายการ Pro Lot ที่ใช้ได้จริง: ซ่อน Lot ที่ชุบเกิน QC_WINDOW_DAYS วัน (ไม่ตัดยอดอัตโนมัติ) และเศษเล็กน้อย → ใช้ทั้งตัดยอด/เลือกเอง
+var qcShowDone = false, qcDoneLots = [];
+function qcToggleDone(){ qcShowDone = !qcShowDone; qcRenderLots(); }
+// Pro Lot ที่ตรวจครบแล้ว = ทุกบิลใน JM ที่ผูกกับ Lot นี้ตรวจครบแล้ว (ไม่ผูกบิล: ตรวจครบยอดชุบ) → ไม่ให้เลือกอีก
+function qcLotDone(e){
+  var linked = qcManualJobs().filter(function(j){ return (e.jobIds && e.jobIds[j.id]) || (e.billNos && e.billNos[qcKey(j.bill)]); });
+  // ผูกบิลแล้ว: ตัดสินจากบิลใน JM เท่านั้น — Lot ที่ยอดตรวจเท่ายอดชุบแล้ว แต่บิลยังค้าง (NG ไปชุบซ่อม R กลับมาตรวจซ้ำ) ต้องยังเลือกได้
+  // ไม่ผูกบิล: ใช้ยอดคงเหลือของ Lot (ชุบ − ตรวจ)
+  if (!linked.length) return e.remain <= 0;
+  var open = (qcBills || []).filter(function(b){ return !b.closed && b.avail > 0; });
+  return !linked.some(function(j){ return open.some(function(b){ return b.id === j.id; }); });
+}
+function qcDoneBar(){
+  if (!qcDoneLots.length) return '';
+  return '<div style="font-size:11.5px;margin:4px 0 8px;padding:6px 8px;background:#f1f5f9;border:1px dashed #cbd5e1;border-radius:8px;color:#475569;">✅ Pro Lot No. ที่ตรวจครบแล้ว '+qcDoneLots.length+' รายการ'+(qcShowDone ? ' (แสดงอยู่)' : ' ถูกซ่อนจากรายการเลือก')
+    + (isAdminQc() ? ' · <a href="#" onclick="qcToggleDone();return false;">'+(qcShowDone ? 'ซ่อน' : 'แสดง')+'</a>' : '') + '</div>';
+}
 function qcPrepLots(){
-  var all = qcPlatedLots2(); qcOldCount = 0; qcOldPcs = 0; qcTinyCount = 0; qcOldLots = [];
+  var all = qcPlatedLots2(); qcOldCount = 0; qcOldPcs = 0; qcTinyCount = 0; qcOldLots = []; qcDoneLots = [];
   var _needBill = function(e){ return (qcBills || []).some(function(b){ return !b.closed && b.avail > 0 && qcLotLinked(e, b); }); };   // บิลที่ยังต้องตรวจและผูกกับ Lot นี้ → ไม่ซ่อนเศษ
   qcLotOpts = all.filter(function(e){
+    if (qcLotDone(e)) { qcDoneLots.push(e); if (!qcShowDone) return false; }
     if (e.tiny && !_needBill(e)) { qcTinyCount++; return false; }
     if (e.old) { if (e.remain > 0) { qcOldCount++; qcOldPcs += e.remain; qcOldLots.push(e); } if (!qcShowOld) return false; }
     return true;
@@ -1638,8 +1681,10 @@ function qcWhyHtml(){
 function qcRenderLotRows(){
   var box = document.getElementById('qcLotRows'); if (!box) return;
   qcPrepLots();
-  var _bar = qcOldBar() + qcOldListHtml();
-  if (!qcLotOpts.length) { box.innerHTML = _bar + (qcOldLots.length && !qcShowOld
+  var _bar = qcOldBar() + qcOldListHtml() + qcDoneBar();
+  if (!qcLotOpts.length) { box.innerHTML = _bar + (qcDoneLots.length && !qcShowDone
+      ? '<div style="color:var(--red);font-weight:600;font-size:12px;">🚫 Pro Lot No. ของชิ้นงานนี้ตรวจครบแล้วทั้งหมด (ซ่อนอยู่) — ถ้ายังมีบิลค้างตรวจ ให้ฝ่ายผลิตบันทึกรอบชุบที่หน้า V4/5/6 ก่อน</div>'
+      : qcOldLots.length && !qcShowOld
       ? '<div style="color:var(--red);font-weight:600;font-size:12px;">🚫 ไม่มี Pro Lot ภายใน '+QC_WINDOW_DAYS+' วัน — Pro Lot ของชิ้นงานนี้ชุบเกิน '+QC_WINDOW_DAYS+' วันแล้ว (ซ่อนอยู่) กด "แสดง" ด้านบนเพื่อดู หรือติดต่อ admin</div>'
       : '<div style="color:var(--red);font-weight:600;font-size:12px;">🚫 ไม่พบ Pro Lot No. ของชิ้นงานนี้ในบันทึกชุบ (V4/5/6) — แจ้งฝ่ายผลิตบันทึกรอบชุบก่อน</div>'); return; }
   var def = (qcLotOpts.filter(function(e){ return e.remain > 0; })[0] || qcLotOpts[qcLotOpts.length-1]).key;
@@ -1683,7 +1728,7 @@ function qcPlan(){
   if (scrap > ng) return { err:'🚫 ชิ้นที่ทิ้ง ('+scrap+') เกินจำนวน NG ('+ng+')' };
   var bills = qcBills.filter(function(b){ return !b.closed && b.avail > 0; });
   if (!bills.length) return { err:'🚫 ไม่มีบิลค้างของชิ้นงานนี้ให้ตัด' };
-  if (!qcLotOpts.length) return { err: (qcOldLots.length && !qcShowOld) ? '🚫 ไม่มี Pro Lot ภายใน '+QC_WINDOW_DAYS+' วัน (Lot เก่ากว่านั้นซ่อนอยู่) — กด "แสดง" ที่แถบ Lot เก่า หรือติดต่อ admin' : '🚫 ไม่พบ Pro Lot No. ในบันทึกชุบ — แจ้งฝ่ายผลิตบันทึกรอบชุบก่อน' };
+  if (!qcLotOpts.length) return { err: (qcDoneLots.length && !qcShowDone) ? '🚫 Pro Lot No. ของชิ้นงานนี้ตรวจครบแล้วทั้งหมด — ถ้ายังมีบิลค้างตรวจ ให้ฝ่ายผลิตบันทึกรอบชุบที่หน้า V4/5/6 ก่อน' : (qcOldLots.length && !qcShowOld) ? '🚫 ไม่มี Pro Lot ภายใน '+QC_WINDOW_DAYS+' วัน (Lot เก่ากว่านั้นซ่อนอยู่) — กด "แสดง" ที่แถบ Lot เก่า หรือติดต่อ admin' : '🚫 ไม่พบ Pro Lot No. ในบันทึกชุบ — แจ้งฝ่ายผลิตบันทึกรอบชุบก่อน' };
   var rows = qcLotManual ? qcLotRowsState.map(function(r){ return { key:r.key, qty: qcLotRowsState.length === 1 ? qty : (parseInt(r.qty)||0) }; })
     : qcAutoLotRows(bills, qty, Math.max(0, ng - scrap));
   if (rows.some(function(r){ return !r.key; })) return { err:'🚫 เลือก Pro Lot No. ให้ครบทุกแถว' };
@@ -1691,6 +1736,8 @@ function qcPlan(){
   (function(){ var left = qty; rows.forEach(function(r){ var t = Math.min(r.qty, left); r.qty = t; left -= t; }); if (left > 0) rows[rows.length-1].qty += left; rows = rows.filter(function(r){ return r.qty > 0; }); })();
   var lots = rows.map(function(r){ var e = qcLotOpts.filter(function(x){ return x.key === r.key; })[0]; return { e:e, left:r.qty }; });
   var nr = ng - scrap, okN = qty - ng, li = 0;
+  var _totAvail = bills.reduce(function(sm, b){ return sm + b.avail; }, 0), _need = okN + scrap;
+  if (_need > _totAvail) return { err:'🚫 บันทึกไม่ได้ — ยอดตัดบิล (ผ่าน '+okN.toLocaleString()+' + ทิ้ง '+scrap.toLocaleString()+' = '+_need.toLocaleString()+' ชิ้น) เกินยอดที่ตรวจได้ของบิลที่เหลือ '+_totAvail.toLocaleString()+' ชิ้น (ยอดชุบจริงใน V4/5/6 แต่ไม่เกินรับเข้า Job Master) เกิน '+(_need - _totAvail).toLocaleString()+' ชิ้น — ให้ฝ่ายผลิตบันทึกรอบชุบที่ V4/5/6 หรือตรวจยอดรับเข้าที่ Job Master ก่อน' };
   var nrLeft = nr;                                         // NG ที่ไม่ได้ทิ้ง: ไม่ตัดบิล — ผูกกับรายการแรก
   for (var a = 0; a < lots.length && nrLeft > 0; a++) { var tk = Math.min(nrLeft, lots[a].left); lots[a].left -= tk; nrLeft -= tk; }
   var groups = [], gmap = {}, excess = 0, bi = 0, bAvail = bills[0].avail;
@@ -1717,7 +1764,11 @@ function qcPlan(){
   if (_oo.length) return { err:'🚫 บิล ['+_oo[0].bill.bill+'] มี Pro Lot ชุบเกิน '+QC_WINDOW_DAYS+' วัน (ซ่อนอยู่) — กด "แสดง Lot เก่า" เพื่อเลือก หรือติดต่อ admin' };
   var lastBill = groups[groups.length-1].bill;
   var noLink = [];
-  groups.forEach(function(g){ if (!qcLotLinked(g.lot, g.bill)) noLink.push(g); });   // Pro Lot ยังไม่ผูกบิลนี้ในบันทึกชุบ → ล็อก ต้องให้ฝ่ายผลิตเพิ่มเลขบิล
+  groups.forEach(function(g){ if (!qcLotLinked(g.lot, g.bill)) noLink.push(g); });
+  if (noLink.length) {
+    var _g0 = noLink[0], _alt = qcLotOpts.filter(function(e){ return qcLotLinked(e, _g0.bill); }).map(function(e){ return e.lot+' ['+e.line+']'; });
+    return { err:'🚫 Pro Lot No. '+_g0.lot.lot+' ['+_g0.lot.line+'] ในบันทึกชุบ ไม่มีเลขบิล '+_g0.bill.bill+' — ตรวจไม่ได้'+(_alt.length ? ' · เลือก Pro Lot No. ที่ชุบบิลนี้: '+_alt.join(', ') : ' · ให้ฝ่ายผลิตบันทึกรอบชุบบิลนี้ที่ V4/5/6 ก่อน') };
+  }   // Pro Lot ยังไม่ผูกบิลนี้ในบันทึกชุบ → ล็อก ต้องให้ฝ่ายผลิตเพิ่มเลขบิล
   return { qty:qty, ng:ng, scrap:scrap, nr:nr, ok:okN, groups:groups, excess:excess, lastBill:lastBill, noLink:noLink, defs:defs };
 }
 function qcRenderLots(){
