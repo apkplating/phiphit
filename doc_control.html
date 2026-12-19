@@ -305,6 +305,7 @@ if ('caches' in window) {
     <button class="tabbtn" data-tab="new">สร้างคำขอ</button>
     <button class="tabbtn" data-tab="pending">รออนุมัติ</button>
     <button class="tabbtn" data-tab="library">คลังเอกสาร</button>
+    <button class="tabbtn" data-tab="ack" id="ackTabBtn">รอรับทราบ</button>
     <button class="tabbtn" data-tab="register">ทะเบียน DAR</button>
     <button class="tabbtn" data-tab="admin">ตั้งค่า</button>
   </div>
@@ -398,6 +399,15 @@ if ('caches' in window) {
         <h2>คำขอที่รอเซ็นอนุมัติ</h2>
         <div class="sub">เซ็นในนามแผนกที่คุณมีสิทธิ์เท่านั้น</div>
         <div id="pendingList"><div class="empty">กำลังโหลด…</div></div>
+      </div>
+    </div>
+
+    <!-- ── TAB: รอรับทราบการแจกจ่ายเอกสาร (ตามแบบ APK-FR-MR-014) ── -->
+    <div class="panel" id="panel-ack">
+      <div class="card">
+        <h2>รับทราบการแจกจ่าย / เรียกคืนเอกสาร</h2>
+        <div class="sub">เมื่อเอกสารถูกเผยแพร่เข้าคลัง (หรือถูกยกเลิก) แผนกที่เกี่ยวข้องต้องกดรับทราบด้วย PIN · รายการที่ค้างอยู่ของแผนกคุณแสดงด้านล่าง</div>
+        <div id="ackList"><div class="empty">กำลังโหลด…</div></div>
       </div>
     </div>
 
@@ -595,6 +605,30 @@ if ('caches' in window) {
         <div class="sub">แยก Webhook ต่อแผนก — แผนกไหนไม่เกี่ยวข้องกับเอกสารนั้นจะไม่เห็นข้อความแจ้งเตือนเลย เว้นว่างแผนกใดไว้ได้ถ้ายังไม่ต้องการแจ้งเตือนแผนกนั้น</div>
         <div id="notifyListWrap"></div>
         <div class="hint">สร้าง Webhook ได้จาก ตั้งค่าช่อง Discord ของแต่ละแผนก &gt; Integrations &gt; Webhooks &gt; New Webhook แล้ววาง URL ที่ได้ในช่องของแผนกนั้น</div>
+        <hr style="margin:22px 0; border:none; border-top:1px solid #dde3ea;">
+        <h2>การแจ้งเตือนทางอีเมล (Gmail)</h2>
+        <div class="sub">ส่งผ่าน Google Apps Script จาก Gmail บัญชีเดียวของบริษัท · ส่งได้เฉพาะอีเมลที่กำหนดไว้ด้านล่างเท่านั้น (ผู้ส่งแสดงเป็น "APK Plating ระบบควบคุมเอกสาร")</div>
+        <div class="row">
+          <div class="field" style="flex:2;"><label>Web App URL ของสคริปต์</label><input type="text" id="mailUrl" placeholder="https://script.google.com/macros/s/.../exec"></div>
+          <div class="field"><label>รหัสลับ (ตรงกับในสคริปต์)</label><input type="text" id="mailSecret" placeholder="รหัสลับ"></div>
+        </div>
+        <div class="field"><label>ประเภทอีเมลที่ส่ง</label>
+          <label class="check-opt"><input type="checkbox" id="mailEvSubmit"> DAR ใหม่รอตรวจสอบ</label>
+          <label class="check-opt"><input type="checkbox" id="mailEvFinal"> รอผู้อนุมัติ</label>
+          <label class="check-opt"><input type="checkbox" id="mailEvDecision"> ผลอนุมัติ / ไม่อนุมัติ</label>
+          <label class="check-opt"><input type="checkbox" id="mailEvDist"> แจกจ่าย / เรียกคืนเอกสาร (ลิงก์รับทราบ)</label>
+        </div>
+        <button class="btn btn-primary btn-sm" id="mailSaveCfg">บันทึกการตั้งค่าอีเมล</button>
+        <div class="login-err" id="mailCfgErr"></div>
+        <h3 style="margin:18px 0 6px;">อีเมลผู้รับรายแผนก</h3>
+        <div class="sub">ใส่ได้หลายที่อยู่ คั่นด้วยเครื่องหมายจุลภาค (,) · เว้นว่าง = ไม่ส่งอีเมลให้แผนกนั้น (Discord ยังส่งตามปกติ)</div>
+        <div id="mailDeptWrap"></div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+          <button class="btn btn-primary btn-sm" id="mailSaveDepts">บันทึกอีเมลทุกแผนก</button>
+          <button class="btn btn-ghost btn-sm" id="mailCopyAllow">คัดลอกรายการสำหรับวางในสคริปต์</button>
+        </div>
+        <div class="login-err" id="mailDeptErr"></div>
+        <div class="hint">หลังแก้รายการอีเมล ต้องกด "คัดลอกรายการสำหรับวางในสคริปต์" แล้วนำไปวางที่ ALLOWED_EMAILS ใน Code.gs และ Deploy ใหม่ ไม่เช่นนั้นสคริปต์จะปฏิเสธอีเมลใหม่</div>
       </div>
     </div>
 
@@ -613,6 +647,19 @@ if ('caches' in window) {
 </div>
 
 <!-- ════════ MODAL: เซ็นอนุมัติ ════════ -->
+<div class="modal-bg" id="ackModal">
+  <div class="modal">
+    <h3>ยืนยันการรับทราบ</h3>
+    <div class="sub" id="ackModalInfo"></div>
+    <div class="field"><label>PIN ของผู้รับทราบ</label><input type="password" id="ackPin" inputmode="numeric" maxlength="6" placeholder="••••" style="width:100%;"></div>
+    <div class="login-err" id="ackErr"></div>
+    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:10px;">
+      <button class="btn btn-ghost" id="ackCancel">ยกเลิก</button>
+      <button class="btn btn-primary" id="ackConfirm">รับทราบ</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-bg" id="signModal">
   <div class="modal">
     <h3 id="signModalTitle">เซ็นอนุมัติ</h3>
@@ -696,7 +743,10 @@ var PATHS = {
   docLinks: DB_URL + '/doc_control/settings/docLinks',
   printLogs: DB_URL + '/doc_control/printLogs',
   approveAuth: DB_URL + '/doc_control/settings/approvalAuthority',
-  copies: DB_URL + '/doc_control/copies'
+  copies: DB_URL + '/doc_control/copies',
+  emailConfig: DB_URL + '/doc_control/settings/emailConfig',
+  deptEmails: DB_URL + '/doc_control/settings/deptEmails',
+  dists: DB_URL + '/doc_control/distributions'
 };
 
 var DEFAULT_DOC_TYPES = [
@@ -727,6 +777,8 @@ var DEFAULT_CAT_VIEW = {
   FM:['Management Dept./QMR','Production','Quality Assurance','Maintenance','Admin']
 };
 var SITE_URL = 'https://apkplating.github.io/phiphit/doc_control.html';
+var EMAIL_CFG = {};      // { url, secret, events:{submit,final,decision,dist} }
+var DEPT_EMAILS = {};    // { <encKey(dept)>: 'a@x.com, b@x.com' }
 var DISCORD_WEBHOOKS = {}; // { 'Production': 'https://discord.com/api/webhooks/...', ... }
 
 var session = null;
@@ -937,6 +989,59 @@ function notifyDeptsDiscord(depts, content){
     }).catch(function(e){ console.warn('แจ้งเตือน Discord ไม่สำเร็จ', e); });
   }));
 }
+
+/* ══════════════ อีเมล (Gmail ผ่าน Google Apps Script) ══════════════ */
+function encKey(k){ return String(k).replace(/%/g,'%25').replace(/\./g,'%2E').replace(/\//g,'%2F').replace(/#/g,'%23').replace(/\$/g,'%24').replace(/\[/g,'%5B').replace(/\]/g,'%5D'); }
+function parseEmails(str){
+  var out = [];
+  String(str || '').split(/[,;\s]+/).forEach(function(e){
+    e = e.trim().toLowerCase();
+    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) && out.indexOf(e) === -1) out.push(e);
+  });
+  return out;
+}
+function deptEmailList(dep){ return parseEmails(DEPT_EMAILS[encKey(dep)]); }
+function emailsForDepts(depts){
+  var out = [];
+  (depts || []).forEach(function(d){ deptEmailList(d).forEach(function(e){ if (out.indexOf(e) === -1) out.push(e); }); });
+  return out;
+}
+function mailEventOn(ev){ return !(EMAIL_CFG.events && EMAIL_CFG.events[ev] === false) && !!(EMAIL_CFG.events && EMAIL_CFG.events[ev]); }
+function mailReady(){ return !!(EMAIL_CFG.url && EMAIL_CFG.secret); }
+function mailHtml(title, rows, linkUrl, linkText){
+  var tr = (rows || []).map(function(r){
+    return '<tr><td style="padding:4px 12px 4px 0; color:#555; white-space:nowrap; vertical-align:top;">'+escapeHtml(r[0])+'</td><td style="padding:4px 0;"><b>'+escapeHtml(r[1])+'</b></td></tr>';
+  }).join('');
+  return '<div style="font-family:Tahoma,Arial,sans-serif; font-size:14px; color:#111;">' +
+    '<div style="font-size:16px; font-weight:bold; margin-bottom:10px;">'+escapeHtml(title)+'</div>' +
+    '<table style="border-collapse:collapse;">'+tr+'</table>' +
+    (linkUrl ? '<p style="margin:16px 0;"><a href="'+escapeHtml(linkUrl)+'" style="background:#0f2a4a; color:#fff; padding:10px 18px; border-radius:6px; text-decoration:none;">'+escapeHtml(linkText || 'เปิดระบบควบคุมเอกสาร')+'</a></p>' : '') +
+    '<p style="color:#888; font-size:12px;">อีเมลนี้ส่งอัตโนมัติจากระบบควบคุมเอกสาร APK Plating</p></div>';
+}
+// ส่งอีเมลหนึ่งฉบับต่อผู้รับหนึ่งคน (ไม่เปิดเผยรายชื่อผู้รับให้กัน) — คืน Promise ที่ไม่ reject
+function sendMail(toList, subject, html, replyToList){
+  toList = (toList || []).filter(Boolean);
+  if (!mailReady() || !toList.length) return Promise.resolve({ok:false, skipped:true});
+  var payload = {secret: EMAIL_CFG.secret, messages: toList.map(function(t){
+    return {to: t, subject: subject, html: html, replyTo: (replyToList || []).join(',')};
+  })};
+  return fetch(EMAIL_CFG.url, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(payload)})
+    .then(function(res){ return res.json(); })
+    .then(function(j){
+      if (!j || !j.ok){ console.warn('[doc_control] ส่งอีเมลไม่สำเร็จ', j); toast('ส่งอีเมลไม่สำเร็จ: ' + ((j && j.error) || 'ไม่ทราบสาเหตุ'), true); }
+      else if (j.rejected && j.rejected.length){ toast('สคริปต์ปฏิเสธอีเมล: ' + j.rejected.join(', ') + ' (ยังไม่อยู่ใน ALLOWED_EMAILS)', true); }
+      return j || {ok:false};
+    })
+    .catch(function(e){ console.warn('[doc_control] ส่งอีเมลไม่สำเร็จ', e); toast('ส่งอีเมลไม่สำเร็จ: ' + e.message, true); return {ok:false, error:e.message}; });
+}
+// ส่งตามเหตุการณ์ → แผนก
+function notifyDeptsEmail(ev, depts, subject, title, rows, linkUrl, linkText){
+  if (!mailReady() || !mailEventOn(ev)) return Promise.resolve({skipped:true});
+  var to = emailsForDepts(depts);
+  if (!to.length) return Promise.resolve({skipped:true});
+  var rt = emailsForDepts(userDepts(session && session.user));
+  return sendMail(to, subject, mailHtml(title, rows, linkUrl, linkText), rt);
+}
 function userDepts(u){
   if (!u) return [];
   var d = u.permissions && u.permissions.doc_control_depts;
@@ -985,7 +1090,9 @@ function enterApp(){
   applyTabVisibility();
   loadSettings().then(function(){
     populateStaticOptions();
-    switchTab(firstVisibleTab());
+    var ackOk = $('ackTabBtn').style.display !== 'none';
+    switchTab(pendingAckParam && ackOk ? 'ack' : firstVisibleTab());
+    if (ackOk && !pendingAckParam) refreshAck().catch(function(){});
   });
 }
 
@@ -994,6 +1101,7 @@ function applyTabVisibility(){
     new: session.role === 'admin' || session.role === 'operator',
     pending: session.role === 'admin' || session.role === 'operator',
     library: true,
+    ack: session.role === 'admin' || userDepts(session.user).length > 0,
     register: canSeeRegister(),
     admin: session.role === 'admin'
   };
@@ -1014,7 +1122,9 @@ function loadSettings(){
     fbGet(PATHS.catView).then(function(d){ if (d && typeof d === 'object') CAT_VIEW = d; }),
     fbGet(PATHS.docTypes).then(function(d){ if (Array.isArray(d) && d.length) DOC_TYPES = d; }),
     fbGet(PATHS.discordWebhooks).then(function(d){ if (d && typeof d === 'object') DISCORD_WEBHOOKS = d; }),
-    fbGet(PATHS.approveAuth).then(function(d){ if (d && typeof d === 'object') APPROVAL_AUTH = d; }).catch(function(){})
+    fbGet(PATHS.approveAuth).then(function(d){ if (d && typeof d === 'object') APPROVAL_AUTH = d; }).catch(function(){}),
+    fbGet(PATHS.emailConfig).then(function(d){ if (d && typeof d === 'object') EMAIL_CFG = d; }).catch(function(){}),
+    fbGet(PATHS.deptEmails).then(function(d){ if (d && typeof d === 'object') DEPT_EMAILS = d; }).catch(function(){})
   ]);
 }
 
@@ -1053,6 +1163,7 @@ function switchTab(tab){
   if (tab === 'pending') refreshPending();
   if (tab === 'library'){ refreshLibrary(); refreshKpiSnapshot(); }
   if (tab === 'register') refreshRegister();
+  if (tab === 'ack') refreshAck();
   if (tab === 'admin') refreshAdmin();
 }
 
@@ -1174,6 +1285,12 @@ function submitRequest(){
       'แผนกที่ต้องเซ็นอนุมัติ: ' + reqDepts.join(', ') + '\n' +
       '👉 เข้าไปเซ็นอนุมัติที่แท็บ "รออนุมัติ": ' + SITE_URL
     );
+    notifyDeptsEmail('submit', reqDepts, '[DAR ' + darForNotify + '] คำขอ' + actionLabel(action) + 'เอกสารรอตรวจสอบ — ' + docName,
+      'มีคำขอเอกสารใหม่รอตรวจสอบ',
+      [['DAR No.', darForNotify], ['ประเภทคำขอ', actionLabel(action)], ['ชื่อเอกสาร', docName], ['รหัสเอกสาร', docCode],
+       ['ผู้อนุมัติตามอำนาจ', authFor(docType).join(', ')], ['ผู้นำเสนอ', session.user.name + ' (' + (userDepts(session.user).join(', ') || '-') + ')'],
+       ['แผนกที่ต้องตรวจสอบ', reqDepts.join(', ')]],
+      SITE_URL, 'เปิดแท็บ "รออนุมัติ"');
     toast('ส่งคำขอสำเร็จ');
     $('fDocName').value = ''; $('fDetail').value = ''; $('fRemark').value = ''; $('fDraftFile').value = '';
     document.querySelectorAll('#reqDeptGroup input').forEach(function(i){ i.checked = false; });
@@ -1359,6 +1476,10 @@ function doSign(){
               '🖊 **คำขอตรวจสอบครบแล้ว — รอผู้อนุมัติ**\n' +
               'DAR No. `' + r.darNo + '`\nชื่อเอกสาร: ' + r.docName + '\nรหัสเอกสาร: `' + r.docCode + '`\n' +
               '👉 เข้าไปพิจารณาที่แท็บ "รออนุมัติ": ' + SITE_URL);
+            notifyDeptsEmail('final', r.approverDepts, '[DAR ' + r.darNo + '] ตรวจสอบครบแล้ว รอผู้อนุมัติ — ' + r.docName,
+              'คำขอตรวจสอบครบแล้ว — รอผู้อนุมัติ',
+              [['DAR No.', r.darNo], ['ชื่อเอกสาร', r.docName], ['รหัสเอกสาร', r.docCode]],
+              SITE_URL, 'เปิดแท็บ "รออนุมัติ"');
           });
         }
       }).then(function(){ toast('บันทึกผลการตรวจสอบแล้ว'); closeSignModal(); refreshPending(); });
@@ -1535,13 +1656,15 @@ function doPublish(){
       published: {fileName: file ? file.name : null, publishedBy: {pin: session.pin, name: session.user.name}, publishedAt: new Date().toISOString(), viewDepts: viewDepts, rev: rev}
     });
   }).then(function(){
+    return createDistribution(publishCtx, r, rev, viewDepts).catch(function(e){ console.error('[doc_control] สร้างรายการแจกจ่ายไม่สำเร็จ', e); toast('เผยแพร่แล้ว แต่สร้างรายการแจกจ่ายไม่สำเร็จ', true); });
+  }).then(function(distId){
     if (r.action === 'cancel'){
       notifyDeptsDiscord(r.requiredDepts,
         '🛑 **เอกสารถูกยกเลิก**\n' +
         'รหัสเอกสาร: `' + r.docCode + '`\n' +
         'ชื่อเอกสาร: ' + r.docName + '\n' +
         'กรุณาเรียกคืนสำเนาที่ใช้งานอยู่และหยุดใช้งานเอกสารฉบับนี้\n' +
-        '👉 ' + SITE_URL
+        '👉 กดรับทราบการเรียกคืนที่แท็บ "รอรับทราบ": ' + ackLink(distId)
       );
     } else {
       notifyDeptsDiscord(viewDepts,
@@ -1550,9 +1673,10 @@ function doPublish(){
         'ชื่อเอกสาร: ' + r.docName + '\n' +
         'ครั้งที่แก้ไข (Rev): ' + rev + '\n' +
         'แผนกที่มีสิทธิ์ดู: ' + viewDepts.join(', ') + '\n' +
-        '👉 ดูเอกสารได้ที่แท็บ "คลังเอกสาร": ' + SITE_URL
+        '👉 กดรับทราบการแจกจ่ายที่แท็บ "รอรับทราบ": ' + ackLink(distId)
       );
     }
+    if (distId) sendDistMail(distId, readDistLocal);
     toast('เผยแพร่เอกสารสำเร็จ');
     closePublishModal();
     refreshPublishQueue();
@@ -1561,6 +1685,174 @@ function doPublish(){
   }).finally(function(){
     btn.disabled = false; btn.textContent = 'เผยแพร่';
   });
+}
+
+
+/* ══════════════ แจกจ่าย / เรียกคืน + รับทราบ (APK-FR-MR-014) ══════════════ */
+var allDists = {};
+var readDistLocal = null;
+function ackLink(distId){ return distId ? SITE_URL + '?ack=' + encodeURIComponent(distId) : SITE_URL; }
+function createDistribution(reqId, r, rev, viewDepts){
+  var isCancel = r.action === 'cancel';
+  var depts = viewDepts.slice();
+  if (isCancel) (r.requiredDepts || []).forEach(function(d){ if (depts.indexOf(d) === -1) depts.push(d); });
+  var rec = {
+    reqId: reqId, darNo: r.darNo, docCode: r.docCode, docName: r.docName, docType: r.docType, docDept: r.docDept,
+    rev: isCancel ? (r.docRev || rev) : rev, kind: isCancel ? 'recall' : 'issue',
+    date: new Date().toISOString(), depts: depts,
+    by: {pin: session.pin, name: session.user.name}, acks: {}
+  };
+  return fbPut(PATHS.dists + '/' + reqId, rec).then(function(){ readDistLocal = rec; return reqId; });
+}
+function distEmailParts(distId, d){
+  var recall = d.kind === 'recall';
+  return {
+    subject: '[' + (recall ? 'เรียกคืน' : 'แจกจ่าย') + '] ' + d.docCode + ' Rev ' + d.rev + ' — ' + d.docName,
+    title: recall ? 'เอกสารถูกยกเลิก — กรุณาเรียกคืนสำเนาและกดรับทราบ' : 'มีเอกสารเผยแพร่เข้าคลังแล้ว — กรุณากดรับทราบ',
+    rows: [['รหัสเอกสาร', d.docCode], ['ชื่อเอกสาร', d.docName], ['Rev.', d.rev], ['DAR No.', d.darNo || '-'], ['แผนกที่ต้องรับทราบ', (d.depts || []).join(', ')]]
+  };
+}
+function sendDistMail(distId, d){
+  if (!d) return Promise.resolve();
+  var p = distEmailParts(distId, d);
+  return notifyDeptsEmail('dist', d.depts, p.subject, p.title, p.rows, ackLink(distId), 'เปิดเพื่อกดรับทราบ (ใช้ PIN)');
+}
+function distPending(d){
+  return (d.depts || []).filter(function(dep){ return !(d.acks && d.acks[encKey(dep)]); });
+}
+function myAckDepts(d){
+  var mine = userDepts(session.user);
+  return distPending(d).filter(function(dep){ return isAdmin() || mine.indexOf(dep) !== -1; });
+}
+function fmtDT(iso){ try { var x = new Date(iso); return x.toLocaleDateString('th-TH') + ' ' + x.toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit'}); } catch(e){ return iso || ''; } }
+function refreshAck(){
+  return fbGet(PATHS.dists).then(function(ds){
+    allDists = ds || {};
+    var ids = Object.keys(allDists).sort(function(a,b){ return String(allDists[b].date).localeCompare(String(allDists[a].date)); });
+    updateAckBadge();
+    var wrap = $('ackList');
+    var list = ids.filter(function(id){ return isAdmin() || myAckDepts(allDists[id]).length; });
+    if (!list.length){ wrap.innerHTML = '<div class="empty">ไม่มีรายการรอรับทราบ</div>'; return; }
+    wrap.innerHTML = list.slice(0, 100).map(function(id){
+      var d = allDists[id], recall = d.kind === 'recall', pend = distPending(d), mine = myAckDepts(d);
+      var chips = (d.depts || []).map(function(dep){
+        var a = d.acks && d.acks[encKey(dep)];
+        return a ? '<span class="badge approved" title="' + escapeHtml((a.name || '') + ' · ' + fmtDT(a.at)) + '">✔ ' + escapeHtml(dep) + ' — ' + escapeHtml(a.name || '') + ' · ' + escapeHtml(fmtDT(a.at)) + '</span>'
+                 : '<span class="badge pending">⏳ ' + escapeHtml(dep) + '</span>';
+      }).join(' ');
+      return '<div class="req-item" id="dist_' + escapeHtml(id) + '" style="border:1px solid #dde3ea; border-radius:8px; padding:12px; margin-bottom:10px;">' +
+        '<div><b>' + (recall ? '🛑 เรียกคืน' : '📤 แจกจ่าย') + '</b> · ' + escapeHtml(d.docCode) + ' Rev ' + escapeHtml(d.rev) + ' — ' + escapeHtml(d.docName) + '</div>' +
+        '<div class="req-meta">DAR ' + escapeHtml(d.darNo || '-') + ' · วันที่ ' + escapeHtml(fmtDT(d.date)) + '</div>' +
+        '<div style="margin:8px 0; display:flex; gap:6px; flex-wrap:wrap;">' + chips + '</div>' +
+        '<div style="display:flex; gap:8px; flex-wrap:wrap;">' +
+          mine.map(function(dep){ return '<button class="btn btn-primary btn-sm" data-ack="' + escapeHtml(id) + '" data-dept="' + escapeHtml(dep) + '">รับทราบในนาม ' + escapeHtml(dep) + '</button>'; }).join('') +
+          (isAdmin() && pend.length ? '<button class="btn btn-ghost btn-sm" data-remind="' + escapeHtml(id) + '">✉ ส่งอีเมลเตือนซ้ำ (' + pend.length + ' แผนก)</button>' : '') +
+        '</div></div>';
+    }).join('');
+    wrap.querySelectorAll('[data-ack]').forEach(function(b){
+      b.addEventListener('click', function(){ openAckModal(b.getAttribute('data-ack'), b.getAttribute('data-dept')); });
+    });
+    wrap.querySelectorAll('[data-remind]').forEach(function(b){
+      b.addEventListener('click', function(){ remindDist(b.getAttribute('data-remind'), b); });
+    });
+    var want = pendingAckParam;
+    if (want && $('dist_' + want)){ $('dist_' + want).style.outline = '2px solid #f59e0b'; $('dist_' + want).scrollIntoView({block:'center'}); pendingAckParam = null; }
+  });
+}
+function updateAckBadge(){
+  var n = 0;
+  Object.keys(allDists).forEach(function(id){ if (myAckDepts(allDists[id]).length) n++; });
+  $('ackTabBtn').textContent = n ? 'รอรับทราบ (' + n + ')' : 'รอรับทราบ';
+}
+var ackCtx = null;
+function openAckModal(distId, dept){
+  var d = allDists[distId]; if (!d) return;
+  ackCtx = {distId: distId, dept: dept};
+  $('ackModalInfo').textContent = (d.kind === 'recall' ? 'รับทราบการเรียกคืน ' : 'รับทราบการแจกจ่าย ') + d.docCode + ' Rev ' + d.rev + ' · แผนก ' + dept;
+  $('ackPin').value = ''; $('ackErr').textContent = '';
+  $('ackModal').classList.add('show'); $('ackPin').focus();
+}
+function closeAckModal(){ $('ackModal').classList.remove('show'); ackCtx = null; }
+function doAck(){
+  var ctx = ackCtx; if (!ctx) return;
+  var pin = $('ackPin').value.trim(); if (!pin){ $('ackErr').textContent = 'กรุณาใส่ PIN'; return; }
+  var btn = $('ackConfirm'); btn.disabled = true;
+  CentralAuth.login(pin, SYSTEM_KEY).then(function(result){
+    if (!result.ok){ $('ackErr').textContent = 'PIN ไม่ถูกต้อง หรือไม่มีสิทธิ์'; return; }
+    if (result.role !== 'admin' && userDepts(result.user).indexOf(ctx.dept) === -1){ $('ackErr').textContent = 'PIN นี้ไม่ได้สังกัดแผนก ' + ctx.dept; return; }
+    var key = encKey(ctx.dept);
+    return fbGet(PATHS.dists + '/' + ctx.distId + '/acks/' + key).then(function(ex){
+      if (ex && ex.at){ $('ackErr').textContent = 'แผนกนี้รับทราบไปแล้วโดย ' + (ex.name || ''); return; }
+      var rec = {name: result.user.name, pin: result.pin, at: new Date().toISOString(), dept: ctx.dept};
+      var patch = {}; patch[key] = rec;
+      return fbPatch(PATHS.dists + '/' + ctx.distId + '/acks', patch).then(function(){
+        toast('บันทึกการรับทราบแล้ว — ' + ctx.dept); closeAckModal(); return refreshAck();
+      });
+    });
+  }).catch(function(e){ $('ackErr').textContent = 'เกิดข้อผิดพลาด: ' + e.message; })
+    .finally(function(){ btn.disabled = false; });
+}
+function remindDist(distId, btn){
+  var d = allDists[distId]; if (!d) return;
+  if (!mailReady()){ toast('ยังไม่ได้ตั้งค่าอีเมล (ตั้งค่า → การแจ้งเตือน)', true); return; }
+  var pend = distPending(d), to = emailsForDepts(pend);
+  if (!to.length){ toast('แผนกที่ค้างยังไม่มีอีเมลในรายการ', true); return; }
+  var p = distEmailParts(distId, d);
+  btn.disabled = true;
+  sendMail(to, '⏰ เตือน: ' + p.subject, mailHtml('เตือนซ้ำ — ' + p.title + ' (ค้าง: ' + pend.join(', ') + ')', p.rows, ackLink(distId), 'เปิดเพื่อกดรับทราบ (ใช้ PIN)'), [])
+    .then(function(j){ if (j && j.ok) toast('ส่งอีเมลเตือนแล้ว ' + to.length + ' ที่อยู่'); })
+    .finally(function(){ btn.disabled = false; });
+}
+var pendingAckParam = null;
+(function(){ try { var m = /[?&]ack=([^&#]+)/.exec(location.search); if (m) pendingAckParam = decodeURIComponent(m[1]); } catch(e){} })();
+
+/* ── Admin: ตั้งค่าอีเมล ── */
+function renderMailSettings(){
+  $('mailUrl').value = EMAIL_CFG.url || ''; $('mailSecret').value = EMAIL_CFG.secret || '';
+  var ev = EMAIL_CFG.events || {};
+  $('mailEvSubmit').checked = !!ev.submit; $('mailEvFinal').checked = !!ev.final; $('mailEvDecision').checked = !!ev.decision; $('mailEvDist').checked = !!ev.dist;
+  $('mailDeptWrap').innerHTML = APPROVAL_DEPTS.map(function(dep, i){
+    return '<div class="field" style="margin-bottom:10px;"><label>' + escapeHtml(dep) + '</label>' +
+      '<div class="row" style="gap:8px; flex-wrap:nowrap;"><input type="text" class="mail-dept-input" data-idx="' + i + '" data-dept="' + escapeHtml(dep) + '" value="' + escapeHtml(DEPT_EMAILS[encKey(dep)] || '') + '" placeholder="name@company.com, name2@company.com" style="flex:1;">' +
+      '<button class="btn btn-ghost btn-sm" data-mail-test="' + i + '">ส่งทดสอบ</button></div></div>';
+  }).join('');
+  $('mailDeptWrap').querySelectorAll('[data-mail-test]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var inp = $('mailDeptWrap').querySelector('.mail-dept-input[data-idx="' + b.getAttribute('data-mail-test') + '"]');
+      var to = parseEmails(inp.value);
+      if (!to.length){ $('mailDeptErr').textContent = 'ยังไม่มีอีเมลในช่องนี้'; return; }
+      if (!mailReady()){ $('mailDeptErr').textContent = 'บันทึก URL และรหัสลับก่อน'; return; }
+      $('mailDeptErr').textContent = '';
+      sendMail(to, '[ทดสอบ] ระบบควบคุมเอกสาร APK Plating', mailHtml('ทดสอบการแจ้งเตือนอีเมล', [['แผนก', inp.getAttribute('data-dept')]], SITE_URL, 'เปิดระบบ'), [])
+        .then(function(j){ if (j && j.ok && !(j.rejected && j.rejected.length)) toast('ส่งทดสอบแล้ว → ' + to.join(', ')); });
+    });
+  });
+}
+function saveMailCfg(){
+  var cfg = {url: $('mailUrl').value.trim(), secret: $('mailSecret').value.trim(),
+    events: {submit: $('mailEvSubmit').checked, final: $('mailEvFinal').checked, decision: $('mailEvDecision').checked, dist: $('mailEvDist').checked}};
+  if (cfg.url && cfg.url.indexOf('https://script.google.com/') !== 0){ $('mailCfgErr').textContent = 'URL ต้องขึ้นต้นด้วย https://script.google.com/'; return; }
+  $('mailCfgErr').textContent = '';
+  fbPut(PATHS.emailConfig, cfg).then(function(){ EMAIL_CFG = cfg; toast('บันทึกการตั้งค่าอีเมลแล้ว'); });
+}
+function saveMailDepts(){
+  var next = {}, bad = [];
+  $('mailDeptWrap').querySelectorAll('.mail-dept-input').forEach(function(inp){
+    var raw = inp.value.trim(); if (!raw) return;
+    var ok = parseEmails(raw);
+    var tokens = raw.split(/[,;\s]+/).filter(Boolean);
+    if (ok.length !== tokens.length) bad.push(inp.getAttribute('data-dept'));
+    if (ok.length) next[encKey(inp.getAttribute('data-dept'))] = ok.join(', ');
+  });
+  if (bad.length){ $('mailDeptErr').textContent = 'รูปแบบอีเมลไม่ถูกต้องในแผนก: ' + bad.join(', '); return; }
+  $('mailDeptErr').textContent = '';
+  (Object.keys(next).length ? fbPut(PATHS.deptEmails, next) : fbPut(PATHS.deptEmails, {})).then(function(){ DEPT_EMAILS = next; toast('บันทึกอีเมลรายแผนกแล้ว'); renderMailSettings(); });
+}
+function copyAllowList(){
+  var all = []; Object.keys(DEPT_EMAILS).forEach(function(k){ parseEmails(DEPT_EMAILS[k]).forEach(function(e){ if (all.indexOf(e) === -1) all.push(e); }); });
+  var txt = 'var ALLOWED_EMAILS = ' + JSON.stringify(all) + ';';
+  (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function(){ toast('คัดลอกแล้ว (' + all.length + ' อีเมล)'); })
+    .catch(function(){ window.prompt('คัดลอกข้อความนี้ไปวางใน Code.gs', txt); });
 }
 
 /* ── Admin: นำเข้าเอกสารเก่า ── */
@@ -2115,6 +2407,15 @@ function buildCopy(reqId, r){
 function finishDecision(reqId){
   return fbGet(PATHS.requests + '/' + reqId).then(function(r){
     if (!r) return;
+    try {
+      var ok = r.status === 'approved';
+      var to = [].concat(r.submittedBy && r.submittedBy.dept ? String(r.submittedBy.dept).split(/\s*,\s*/) : [], r.requiredDepts || []);
+      var why = (r.finalApproval && r.finalApproval.reason) || (r.rejectedBy && r.rejectedBy.reason) || '';
+      notifyDeptsEmail('decision', to, '[DAR ' + r.darNo + '] ' + (ok ? 'อนุมัติแล้ว' : 'ไม่อนุมัติ') + ' — ' + r.docName,
+        'ผลการพิจารณาคำขอ: ' + (ok ? 'อนุมัติ' : 'ไม่อนุมัติ'),
+        [['DAR No.', r.darNo], ['ชื่อเอกสาร', r.docName], ['รหัสเอกสาร', r.docCode]].concat(why ? [['เหตุผล', why]] : []),
+        SITE_URL, 'เปิดระบบควบคุมเอกสาร');
+    } catch(e){ console.warn('[doc_control] อีเมลผลพิจารณา', e); }
     return saveCopyIfMissing(reqId, r);
   }).catch(function(e){ console.error('[doc_control] สร้างสำเนาไม่สำเร็จ', e); toast('บันทึกผลแล้ว แต่สร้างสำเนาล็อกไม่สำเร็จ — ไปที่ ทะเบียน DAR กด "สร้างสำเนาล็อก"', true); });
 }
@@ -2299,6 +2600,11 @@ document.addEventListener('DOMContentLoaded', function(){
   // ทะเบียน DAR / สำเนา
   ['regYear','regAction','regStatus'].forEach(function(id){ $(id).addEventListener('change', renderRegister); });
   $('regSearch').addEventListener('input', renderRegister);
+  $('ackCancel').addEventListener('click', closeAckModal);
+  $('ackConfirm').addEventListener('click', doAck);
+  $('mailSaveCfg').addEventListener('click', saveMailCfg);
+  $('mailSaveDepts').addEventListener('click', saveMailDepts);
+  $('mailCopyAllow').addEventListener('click', copyAllowList);
   $('regPrintBtn').addEventListener('click', printRegister);
   $('regBackfillBtn').addEventListener('click', backfillCopies);
   $('copyCloseBtn').addEventListener('click', closeCopyModal);
@@ -2326,7 +2632,7 @@ document.addEventListener('DOMContentLoaded', function(){
       if (sub === 'auth') renderAuthTable();
       if (sub === 'depts') renderDeptsList();
       if (sub === 'import') { renderImportForm(); try { renderBulkViewDepts(); } catch(e){} }
-      if (sub === 'notify') renderNotifyList();
+      if (sub === 'notify'){ renderNotifyList(); renderMailSettings(); }
       if (sub === 'links') renderLinks();
     });
   });
