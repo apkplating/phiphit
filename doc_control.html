@@ -624,11 +624,11 @@ if ('caches' in window) {
         <div class="sub">ใส่ได้หลายที่อยู่ คั่นด้วยเครื่องหมายจุลภาค (,) · เว้นว่าง = ไม่ส่งอีเมลให้แผนกนั้น (Discord ยังส่งตามปกติ)</div>
         <div id="mailDeptWrap"></div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+          <input type="password" id="mailAdminSecret" placeholder="รหัสผู้ดูแลสคริปต์ (พิมพ์ทุกครั้ง ไม่เก็บ)" autocomplete="off" style="max-width:280px;">
           <button class="btn btn-primary btn-sm" id="mailSaveDepts">บันทึกอีเมลทุกแผนก</button>
-          <button class="btn btn-ghost btn-sm" id="mailCopyAllow">คัดลอกรายการสำหรับวางในสคริปต์</button>
         </div>
         <div class="login-err" id="mailDeptErr"></div>
-        <div class="hint">หลังแก้รายการอีเมล ต้องกด "คัดลอกรายการสำหรับวางในสคริปต์" แล้วนำไปวางที่ ALLOWED_EMAILS ใน Code.gs และ Deploy ใหม่ ไม่เช่นนั้นสคริปต์จะปฏิเสธอีเมลใหม่</div>
+        <div class="hint">กรอกอีเมลที่หน้านี้ที่เดียว แล้วใส่ "รหัสผู้ดูแลสคริปต์" (ADMIN_SECRET ใน Code.gs) ก่อนกดบันทึก ระบบจะส่งรายการให้สคริปต์เก็บเอง — ไม่ใส่รหัส = บันทึกในระบบแต่สคริปต์ยังใช้รายการเดิม</div>
       </div>
     </div>
 
@@ -1029,7 +1029,7 @@ function sendMail(toList, subject, html, replyToList){
     .then(function(res){ return res.json(); })
     .then(function(j){
       if (!j || !j.ok){ console.warn('[doc_control] ส่งอีเมลไม่สำเร็จ', j); toast('ส่งอีเมลไม่สำเร็จ: ' + ((j && j.error) || 'ไม่ทราบสาเหตุ'), true); }
-      else if (j.rejected && j.rejected.length){ toast('สคริปต์ปฏิเสธอีเมล: ' + j.rejected.join(', ') + ' (ยังไม่อยู่ใน ALLOWED_EMAILS)', true); }
+      else if (j.rejected && j.rejected.length){ toast('สคริปต์ปฏิเสธอีเมล: ' + j.rejected.join(', ') + ' (ยังไม่ได้ส่งรายการให้สคริปต์ — ไปที่ตั้งค่า ใส่รหัสผู้ดูแลแล้วกดบันทึกอีเมลทุกแผนก)', true); }
       return j || {ok:false};
     })
     .catch(function(e){ console.warn('[doc_control] ส่งอีเมลไม่สำเร็จ', e); toast('ส่งอีเมลไม่สำเร็จ: ' + e.message, true); return {ok:false, error:e.message}; });
@@ -1835,6 +1835,15 @@ function saveMailCfg(){
   $('mailCfgErr').textContent = '';
   fbPut(PATHS.emailConfig, cfg).then(function(){ EMAIL_CFG = cfg; toast('บันทึกการตั้งค่าอีเมลแล้ว'); });
 }
+function allMailEmails(){
+  var all = []; Object.keys(DEPT_EMAILS).forEach(function(k){ parseEmails(DEPT_EMAILS[k]).forEach(function(e){ if (all.indexOf(e) === -1) all.push(e); }); });
+  return all;
+}
+// ส่งรายการอีเมลที่อนุญาตให้สคริปต์เก็บ (ต้องมีรหัสผู้ดูแล)
+function pushAllowList(adminSecret){
+  return fetch(EMAIL_CFG.url, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({action:'setAllow', adminSecret: adminSecret, emails: allMailEmails()})})
+    .then(function(res){ return res.json(); });
+}
 function saveMailDepts(){
   var next = {}, bad = [];
   $('mailDeptWrap').querySelectorAll('.mail-dept-input').forEach(function(inp){
@@ -1846,13 +1855,17 @@ function saveMailDepts(){
   });
   if (bad.length){ $('mailDeptErr').textContent = 'รูปแบบอีเมลไม่ถูกต้องในแผนก: ' + bad.join(', '); return; }
   $('mailDeptErr').textContent = '';
-  (Object.keys(next).length ? fbPut(PATHS.deptEmails, next) : fbPut(PATHS.deptEmails, {})).then(function(){ DEPT_EMAILS = next; toast('บันทึกอีเมลรายแผนกแล้ว'); renderMailSettings(); });
-}
-function copyAllowList(){
-  var all = []; Object.keys(DEPT_EMAILS).forEach(function(k){ parseEmails(DEPT_EMAILS[k]).forEach(function(e){ if (all.indexOf(e) === -1) all.push(e); }); });
-  var txt = 'var ALLOWED_EMAILS = ' + JSON.stringify(all) + ';';
-  (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function(){ toast('คัดลอกแล้ว (' + all.length + ' อีเมล)'); })
-    .catch(function(){ window.prompt('คัดลอกข้อความนี้ไปวางใน Code.gs', txt); });
+  var adminSecret = $('mailAdminSecret').value;
+  fbPut(PATHS.deptEmails, next).then(function(){
+    DEPT_EMAILS = next; renderMailSettings();
+    if (!adminSecret){ $('mailDeptErr').textContent = 'บันทึกในระบบแล้ว แต่ยังไม่ได้ส่งรายการให้สคริปต์ — ใส่รหัสผู้ดูแลแล้วกดบันทึกอีกครั้ง'; toast('บันทึกอีเมลรายแผนกแล้ว (สคริปต์ยังไม่อัปเดต)'); return; }
+    if (!mailReady()){ $('mailDeptErr').textContent = 'บันทึกในระบบแล้ว แต่ยังไม่ได้ตั้ง URL/รหัสลับ ด้านบน จึงส่งรายการให้สคริปต์ไม่ได้'; return; }
+    return pushAllowList(adminSecret).then(function(j){
+      $('mailAdminSecret').value = '';
+      if (j && j.ok){ $('mailDeptErr').textContent = ''; toast('บันทึกแล้ว — สคริปต์รับรายการ ' + j.count + ' อีเมล'); }
+      else { $('mailDeptErr').textContent = 'บันทึกในระบบแล้ว แต่สคริปต์ไม่รับรายการ: ' + ((j && j.error) || 'ไม่ทราบสาเหตุ'); }
+    }).catch(function(e){ $('mailDeptErr').textContent = 'บันทึกในระบบแล้ว แต่ติดต่อสคริปต์ไม่ได้: ' + e.message; });
+  });
 }
 
 /* ── Admin: นำเข้าเอกสารเก่า ── */
@@ -2604,7 +2617,6 @@ document.addEventListener('DOMContentLoaded', function(){
   $('ackConfirm').addEventListener('click', doAck);
   $('mailSaveCfg').addEventListener('click', saveMailCfg);
   $('mailSaveDepts').addEventListener('click', saveMailDepts);
-  $('mailCopyAllow').addEventListener('click', copyAllowList);
   $('regPrintBtn').addEventListener('click', printRegister);
   $('regBackfillBtn').addEventListener('click', backfillCopies);
   $('copyCloseBtn').addEventListener('click', closeCopyModal);
